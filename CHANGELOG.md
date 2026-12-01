@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **WebSocket automatic-pong bound** (`claude-4l09.16`): raise the `ws` override floor to 8.23.0 and lock Socket Mode's transitive copy to 8.23.1. This includes the fix for GHSA-37g9-w4hg-h9qr: the library terminates connections whose pending automatic pongs exceed its default limit. This source dependency update does not publish a package or update the marketplace mirror.
+- **Subprocess and redirect dependency fixes** (`claude-4l09.16`): add override floors for patched `cross-spawn` 7.1.0 (GHSA-ghv9-86vm-4v8m, Windows batch command injection) and `follow-redirects` 1.16.2 (GHSA-mrwp-f3q8-3g9p, credentials following cross-realm redirects). These cover the SDK/execa and Slack Web API/axios dependency paths without changing audit exceptions or application authorization rules.
+
 - **Validation dependency migration** (`claude-4l09.11`, ADR-005): Zod 4.6.6 and body-parser 2.4.0 replace vulnerable resolutions, including nested SDK/mutation-tool Zod copies. The session data record uses explicit key/value schemas. Journal sequence, policy priority and fetch-message limit retain their legacy integer domain instead of silently acquiring a safe-integer ceiling. Seven bounded migration checks preserve session/outbox, policy, journal and ACP contracts and distinguish patched collection rejection from the old per-item issue accumulation. Diagnostic issue formatting follows Zod 4. No tool, authorization, native configuration or on-disk field/version changes.
 
 - **Display-name control cleanup** (`claude-2y7y.6`): `sanitizeDisplayName` now strips C1 controls (U+0080–U+009F, including CSI) alongside C0 and DEL before names enter channel metadata. Regression tests cover every code point in these ranges, control-only names, and ordinary Unicode preservation. This is display-name cleanup, not message-body sanitization or a general prompt-injection defense.
