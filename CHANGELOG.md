@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Main secret-scan scope** (`claude-4l09.17`): scan the complete ancestry of the exact push commit, including findings removed in later commits. Unmerged refs fetched by checkout no longer enter the main publication scan. PR range scans and existing finding rules/exceptions are unchanged; real-scanner fixture checks cover the boundary before scanning.
+
 - **WebSocket automatic-pong bound** (`claude-4l09.16`): raise the `ws` override floor to 8.23.0 and lock Socket Mode's transitive copy to 8.23.1. This includes the fix for GHSA-37g9-w4hg-h9qr: the library terminates connections whose pending automatic pongs exceed its default limit. This source dependency update does not publish a package or update the marketplace mirror.
 - **Subprocess and redirect dependency fixes** (`claude-4l09.16`): add override floors for patched `cross-spawn` 7.1.0 (GHSA-ghv9-86vm-4v8m, Windows batch command injection) and `follow-redirects` 1.16.2 (GHSA-mrwp-f3q8-3g9p, credentials following cross-realm redirects). These cover the SDK/execa and Slack Web API/axios dependency paths without changing audit exceptions or application authorization rules.
 
