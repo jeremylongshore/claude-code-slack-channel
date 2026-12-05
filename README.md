@@ -20,7 +20,7 @@ The Slack-native governance substrate for Claude Code — the kernel other gover
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/U5S225PTME)
 
-**Links:** [Roadmap & Scope](ROADMAP.md) · [Gist One-Pager](https://gist.github.com/jeremylongshore/2bef9c630d4269d2858a666ae75fca53) · [GitHub Pages](https://jeremylongshore.github.io/claude-code-slack-channel/) · [Release Notes](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.12.0)
+**Links:** [Roadmap & Scope](ROADMAP.md) · [Gist One-Pager](https://gist.github.com/jeremylongshore/2bef9c630d4269d2858a666ae75fca53) · [GitHub Pages](https://jeremylongshore.github.io/claude-code-slack-channel/) · [Release Notes](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.12.0) · [Paid setup and support](#commercial-setup-and-support)
 
 > **Research Preview** — Channels require a current Claude Code build and
 > Anthropic authentication through either `claude.ai` or a Console API key.
@@ -329,6 +329,18 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for branching, commits, PR workflow, an
 - [@maui-99](https://github.com/maui-99) — security hardening review (v0.3.0)
 - [@jinsung-kang](https://github.com/jinsung-kang) — clean shutdown on client disconnect (v0.3.1)
 - [@CaseyMargell](https://github.com/CaseyMargell) — event deduplication fix (v0.3.1), cross-bot delivery via `allowBotIds` (v0.4.0)
+
+## Commercial setup and support
+
+This project is free under Apache 2.0, and you can run it without us. If your team would rather not do the rollout alone, [Intent Solutions](https://intentsolutions.io/), the maintainer's company and a Select Services Partner in the Claude Partner Network, does it as paid work:
+
+- **Setup.** We install the channel in your Slack workspace on your own infrastructure, write the policy rules for your repositories and tools, set up approvers and the audit signing key, and hand over a runbook.
+- **Support.** Upgrades, rule changes, and help when something breaks, for teams already running it.
+- **More than one agent runtime.** Governing Claude Code and Codex under one gate uses the companion [agent-governance-plane](#companion-tooling).
+
+Scope and price are agreed with each team before any work starts. Paid work buys our time, not a different license: the open-source project stays complete.
+
+[Tell us what you are running](https://intentsolutions.io/contact/).
 
 ## Support
 
