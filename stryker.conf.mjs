@@ -31,12 +31,12 @@ export default {
   commandRunner: {
     command: 'bun test --timeout 15000',
   },
-  // TS checker disabled: tsconfig.json 'include' limits files to
-  // [server.ts, lib.ts, server.test.ts], so the checker refuses to watch
-  // manifest.ts and policy.ts ("no watcher is registered"). We deliberately
-  // do not expand tsconfig here — it would pull untested files into every
-  // `bun run typecheck`. Without the checker, mutants that produce type
-  // errors run anyway and are killed by the test suite instead.
+  // TS checker off. It was first disabled because tsconfig.json 'include'
+  // was too narrow for the checker to watch manifest.ts and policy.ts.
+  // 'include' now covers every root *.ts (ccsc-6ph.3), so that reason is
+  // gone; turning the checker on would move the scores and the run time and
+  // is a separate decision (ccsc-o94). Without it, mutants that produce
+  // type errors run anyway and are killed by the test suite instead.
   checkers: [],
   coverageAnalysis: 'off',
   // `json` emits a compact machine-readable reports/mutation/mutation.json

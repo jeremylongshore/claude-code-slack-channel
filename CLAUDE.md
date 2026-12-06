@@ -49,8 +49,8 @@ bun scripts/crap-score.ts --threshold 30                  # Per-function complex
 
 What the gates do that their names don't tell you:
 
-- **Biome** runs a curated rule set (`recommended: false`) with the formatter on. `files.includes` in `biome.json` is an explicit list, not a glob: it covers `lib`, `server`, `policy`, `journal`, `manifest`, `supervisor`, the tests, `features/` and `scripts/`, and silently skips the other eleven root modules (`ccsc-6ph.3`).
-- **Typecheck** has the same shape: `tsconfig.json` `include` is an explicit list, so a root module is typechecked only if something on the list imports it (`ccsc-6ph.3`).
+- **Biome** runs a curated rule set (`recommended: false`) with the formatter on, so a formatting diff fails the gate. It covers every root `*.ts` module plus `features/` and `scripts/`.
+- **Typecheck** covers the same set: every root `*.ts`, `features/` and `scripts/`.
 - **Coverage floor** averages per-file percentages across production files; `features/` rows are excluded as test glue.
 - **Harness hash** pins the seven `features/*.feature` files, `features/jcs-vectors.json` and `.dependency-cruiser.js` by SHA-256 in `.harness-hash`. After a reviewed edit to any of them, re-pin with `bash scripts/harness-hash.sh --init` and commit both together.
 - **crap-score** has no headroom: the most complex function in `server.ts` sits at exactly 30. Adding a branch there fails CI, so extract a helper instead.
