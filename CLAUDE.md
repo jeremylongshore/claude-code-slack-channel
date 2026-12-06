@@ -43,7 +43,7 @@ bash scripts/coverage-floor.sh 95                         # 95% line + function 
 bunx depcruise --config .dependency-cruiser.js .          # Architecture rules
 bash scripts/gherkin-lint.sh --path features/ --strict
 bash scripts/harness-hash.sh --verify                     # Tamper check for pinned artifacts
-bun audit --audit-level=high                              # CI adds --ignore flags; copy them from ci.yml
+bun audit --audit-level=high                              # No ignores; fix an advisory with a bump or an override
 bun scripts/crap-score.ts --threshold 30                  # Per-function complexity ceiling
 ```
 

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Dependency audit runs with no ignores** (`ccsc-ut0`): `ci.yml` passed four `--ignore=GHSA-…` flags to `bun audit` for advisories in `path-to-regexp`, `fast-uri`, `ip-address` and `brace-expansion`. The lockfile has resolved patched versions of all four for some time (`path-to-regexp` 8.4.2, `fast-uri` 3.1.7, `ip-address` 10.7.2, `brace-expansion` 5.0.12), so the flags only hid any future regression in those packages. They are removed; `bun audit --audit-level=high` passes bare on a frozen install.
+
 - **Main secret-scan scope** (`claude-4l09.17`): scan the complete ancestry of the exact push commit, including findings removed in later commits. Unmerged refs fetched by checkout no longer enter the main publication scan. PR range scans and existing finding rules/exceptions are unchanged; real-scanner fixture checks cover the boundary before scanning.
 
 - **WebSocket automatic-pong bound** (`claude-4l09.16`): raise the `ws` override floor to 8.23.0 and lock Socket Mode's transitive copy to 8.23.1. This includes the fix for GHSA-37g9-w4hg-h9qr: the library terminates connections whose pending automatic pongs exceed its default limit. This source dependency update does not publish a package or update the marketplace mirror.

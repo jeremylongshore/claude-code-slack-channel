@@ -107,7 +107,7 @@ bun scripts/crap-score.ts --threshold 30             # Per-function complexity
 bunx depcruise --config .dependency-cruiser.js .     # Architecture rules
 bash scripts/gherkin-lint.sh --path features/ --strict
 bash scripts/harness-hash.sh --verify                # Tamper check
-bun audit --audit-level=high --ignore=GHSA-j3q9-mxjg-w52f
+bun audit --audit-level=high                         # Dependency advisories, no ignores
 ```
 
 Optional but appreciated for non-trivial logic changes:
