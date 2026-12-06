@@ -77,8 +77,9 @@ jobs:
       - name: Harness-hash verify (tamper check)
         # The vendored audit harness compares .harness-hash against the
         # SHA-256 of every pinned file: the acceptance scenarios and JCS
-        # vectors, .dependency-cruiser.js, stryker.conf.mjs, package.json and
-        # every workflow, this one included. A byte edit to any of them
+        # vectors, .dependency-cruiser.js, stryker.conf.mjs, package.json, the
+        # bundle builder scripts/build-runtime.mjs and every workflow, this one
+        # included. A byte edit to any of them
         # without `scripts/audit-harness init` in the same change fails here,
         # so a gate cannot be weakened as a side effect of an ordinary edit.
         run: bash scripts/audit-harness verify

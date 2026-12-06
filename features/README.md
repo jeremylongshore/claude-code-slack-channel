@@ -70,7 +70,7 @@ bash scripts/gherkin-lint.sh --path features/ --strict
 
 The manifest at `.harness-hash` pins every `.feature` file here, plus
 `features/jcs-vectors.json`, `.dependency-cruiser.js`, `stryker.conf.mjs`,
-`package.json` and the CI workflows. The tamper guard runs in CI:
+`package.json`, `scripts/build-runtime.mjs` and the CI workflows. The tamper guard runs in CI:
 
 ```bash
 bash scripts/audit-harness verify

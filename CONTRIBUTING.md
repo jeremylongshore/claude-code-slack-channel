@@ -119,8 +119,10 @@ bun audit --audit-level=high                         # Dependency advisories, no
 If you change a runtime module that `server.ts` imports, `package.json` or
 `bun.lock`, rebuild the committed bundle with `node scripts/build-runtime.mjs`
 and commit the three regenerated `scripts/slack-channel-runtime.*` files in
-the same PR. If you change `package.json` or a workflow, also run
-`scripts/audit-harness init` afterwards and commit `.harness-hash`.
+the same PR. If you change `package.json`, a workflow or
+`scripts/build-runtime.mjs`, also run `scripts/audit-harness init` afterwards
+and commit `.harness-hash`. A change to the builder needs both: rebuild first,
+then re-pin.
 
 Optional but appreciated for non-trivial logic changes:
 

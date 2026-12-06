@@ -126,8 +126,8 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
   contract tests (JCS canonicalization, gate property-based fuzz).
 
 Gherkin features, `features/jcs-vectors.json`, `.dependency-cruiser.js`,
-`stryker.conf.mjs`, `package.json` and every file in `.github/workflows/`
-are pinned by `.harness-hash`; any byte edit requires
+`stryker.conf.mjs`, `package.json`, `scripts/build-runtime.mjs` and every
+file in `.github/workflows/` are pinned by `.harness-hash`; any byte edit requires
 `scripts/audit-harness init` to re-pin, committed with the edit, before
 CI passes.
 
