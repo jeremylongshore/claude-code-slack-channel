@@ -94,11 +94,11 @@ Workflows in `.github/workflows/`:
 - `scorecard.yml` — OpenSSF Scorecard.
 - `notify-marketplace.yml` — on a push to `main` that touches non-doc paths, asks the plugin marketplace repo to re-sync.
 
-Greptile reviews PRs through its GitHub App, configured in `.greptile/`. Read its review; it is advisory and not a required check.
+Greptile reviews PRs through its GitHub App, configured in `.greptile/`. Read its review. Its findings are advisory, and branch protection does not require its check.
 
 `main` is protected with `Typecheck` required and `strict: true`, so a PR must be up to date with `main` before it merges. CodeQL and gitleaks report on every PR but branch protection does not require them (`ccsc-hxf` tracks reconciling `CONTRIBUTING.md` with that).
 
-Merge through the maintainer's merge guard, which refuses unless every required check passed on the exact head commit:
+Merge through the maintainer's merge guard. It is stricter than branch protection: it refuses unless every check that reports on the PR (`Typecheck`, CodeQL, gitleaks, `Greptile Review`) passed on the exact head commit:
 
 ```bash
 safe-merge jeremylongshore/claude-code-slack-channel <N> --squash   # --dry-run explains a refusal
