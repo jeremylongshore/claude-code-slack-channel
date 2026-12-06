@@ -22,20 +22,22 @@ Slack messages become model input, so the whole codebase is a prompt-injection b
 bun install                              # Install deps. Runs no lifecycle scripts.
 bun run hooks:install                    # One-time: install the husky git hooks (see below)
 bun run typecheck                        # tsc --noEmit, strict
-bun test                                 # Full suite: ~1,400 tests across five files, ~20s
+bun test                                 # Full suite: ~1,400 tests across seven files; needs Docker (see Tests), about two minutes
 bun test --timeout 15000                 # The timeout the coverage gate and Stryker use
 bun test --watch                         # Watch mode
 bun test server.test.ts                  # One file
 bun test -t "gate"                       # Only tests whose name matches the regex
 bun test features/runner.test.ts         # Just the 61 Gherkin scenarios
 bun server.ts                            # Run the server directly
-npx tsx server.ts                        # Node.js fallback
+node scripts/slack-channel-runtime.mjs   # Run the committed Node bundle, as the installed plugin does
+node scripts/build-runtime.mjs           # Rebuild that bundle after changing a runtime source or a dependency
 bun server.ts --verify-audit-log <path>  # Verify a journal's hash chain and signatures
 ```
 
 ### Quality gates (same order as `ci.yml`)
 
 ```bash
+node scripts/build-runtime.mjs --check                    # Committed runtime bundle matches the sources
 bun run typecheck
 bunx @biomejs/biome check .                               # Lint + format
 bun test
@@ -49,17 +51,18 @@ bun scripts/crap-score.ts --threshold 30                  # Per-function complex
 
 What the gates do that their names don't tell you:
 
+- **Runtime bundle check** runs before the nine gates. `scripts/build-runtime.mjs --check` rebuilds the bundle in memory and fails if `scripts/slack-channel-runtime.mjs`, its `.LICENSES.txt` or its `.provenance.json` differ by a byte. The provenance file hashes every input, so any edit to a runtime module that `server.ts` imports, to `package.json` or to `bun.lock` makes the check fail until you run `node scripts/build-runtime.mjs` and commit the three regenerated files. Build from a clean `bun install --frozen-lockfile`: the builder refuses a `node_modules` that disagrees with the lockfile. Never edit the three files by hand.
 - **Biome** runs a curated rule set (`recommended: false`) with the formatter on, so a formatting diff fails the gate. It covers every root `*.ts` module plus `features/` and `scripts/`.
 - **Typecheck** covers the same set: every root `*.ts`, `features/` and `scripts/`.
 - **Coverage floor** averages per-file percentages across production files; `features/` rows are excluded as test glue.
-- **Harness hash** pins seventeen files by SHA-256 in `.harness-hash`: the seven `features/*.feature` files, `features/jcs-vectors.json`, `.dependency-cruiser.js`, `stryker.conf.mjs`, `package.json` and the six workflows. The last two groups are pinned so a CI step or a script cannot be weakened quietly. After a reviewed edit to any pinned file, run `scripts/audit-harness init` and commit the new `.harness-hash` in the same commit; otherwise the gate fails with `HARNESS_TAMPERED`. That includes dependency bumps and Dependabot PRs, which need a re-pin commit pushed to them. `scripts/audit-harness list` shows the pinned set; `.harness-hash-extra-patterns` adds to the harness defaults.
+- **Harness hash** pins eighteen files by SHA-256 in `.harness-hash`: the seven `features/*.feature` files, `features/jcs-vectors.json`, `.dependency-cruiser.js`, `stryker.conf.mjs`, `package.json`, the six workflows and the bundle builder `scripts/build-runtime.mjs`. The last three are pinned so a CI step, a script or the bundle check cannot be weakened quietly. After a reviewed edit to any pinned file, run `scripts/audit-harness init` and commit the new `.harness-hash` in the same commit; otherwise the gate fails with `HARNESS_TAMPERED`. That includes dependency bumps and Dependabot PRs, which need a re-pin commit pushed to them. When `package.json` or `scripts/build-runtime.mjs` changes, rebuild the runtime bundle first and re-pin last. `scripts/audit-harness list` shows the pinned set; `.harness-hash-extra-patterns` adds to the harness defaults.
 - **crap-score** has no headroom: the most complex function in `server.ts` sits at exactly 30. Adding a branch there fails CI, so extract a helper instead.
 
 `bash scripts/bias-count.sh <dir>` is a manual test-bias scan. It takes a directory and the tests live at the repo root, so copy them into a scratch directory first.
 
 ### Mutation testing
 
-Stryker mutates `lib.ts`, `policy.ts`, `manifest.ts` and `journal.ts`. It runs in the `Mutation` workflow, weekly and on demand, and fails below an overall score of 80 (`thresholds.break` in `stryker.conf.mjs`):
+Stryker mutates `lib.ts`, `policy.ts`, `manifest.ts` and `journal.ts`. Its test command names `server.test.ts`, `validation-migration.test.ts` and `features/`, and leaves out the two `slack-runtime*.test.ts` files on purpose: the bundle-rebuild test fails for any mutant of a bundled module, so it would count every mutant as killed. A new test file that should kill mutants has to be added to that command in `stryker.conf.mjs`. It runs in the `Mutation` workflow, weekly and on demand, and fails below an overall score of 80 (`thresholds.break` in `stryker.conf.mjs`):
 
 ```bash
 gh workflow run mutation.yml             # ~30 min on a GitHub runner
@@ -87,7 +90,7 @@ Both are deliberately lighter than CI.
 
 Workflows in `.github/workflows/`:
 
-- `ci.yml` — one job, `Typecheck`, that runs the nine gates above in order. Required by branch protection.
+- `ci.yml` — one job, `Typecheck`. It pulls the pinned Ubuntu test image, runs the runtime bundle check and then the nine gates above in order on Node 22, and finishes by repeating the bundle check and the two runtime test files on Node 20.0.0, the documented minimum. Required by branch protection.
 - `secrets-scan.yml` — job `gitleaks`: gitleaks v8.30.1 over the PR's commits, or the full ancestry on a push to `main`. Required by branch protection. `.gitleaks.toml` allowlists `.beads/` and `GHSA-*` advisory IDs; `.gitleaksignore` carries fingerprints for the journal-redactor test fixtures.
 - `codeql.yml` — CodeQL with the `security-extended` pack. Its job reports as `Analyze (javascript-typescript) (javascript-typescript)`, which branch protection requires. The name comes from the job name plus its language matrix, so changing either renames the check: update branch protection in the same change, or every PR waits on a check that never reports.
 - `mutation.yml` — the Stryker gate described above.
@@ -108,7 +111,7 @@ Do not use `gh pr merge --admin`, and do not loosen branch protection to move a 
 
 ## Architecture
 
-Bun and TypeScript in strict mode, no framework. Seventeen production modules sit flat at the repo root; `wc -l *.ts` shows current sizes. The runtime dependencies are `@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod` and `tsx`.
+Bun and TypeScript in strict mode, no framework. Seventeen production modules sit flat at the repo root; `wc -l *.ts` shows current sizes. The runtime dependencies are `@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod` and `tsx`. `esbuild` is a development dependency pinned to an exact version for the bundle build.
 
 The load-bearing core:
 
@@ -141,7 +144,7 @@ Rules that shape where code goes:
 
 `.dependency-cruiser.js` enforces all three import bans (`no-policy-imports-manifest`, `no-admin-imports-manifest`, `no-journal-imports-policy`). The policy → manifest ban also has a regex import test in `server.test.ts`.
 
-The MCP tools `server.ts` registers are `reply`, `react`, `edit_message`, `fetch_messages`, `download_attachment`, `list_sessions`, `read_peer_manifests` and `publish_manifest`. `.mcp.json` launches the server through the plugin-local `node_modules/.bin/tsx`, so a copied plugin with no installed dependencies fails at spawn (`ccsc-udf`).
+The MCP tools `server.ts` registers are `reply`, `react`, `edit_message`, `fetch_messages`, `download_attachment`, `list_sessions`, `read_peer_manifests` and `publish_manifest`. `.mcp.json` launches `node ${CLAUDE_PLUGIN_ROOT}/scripts/slack-channel-runtime.mjs`: a committed single-file Node bundle of `server.ts`, the sixteen modules it imports and their dependencies, built by `scripts/build-runtime.mjs` (`ccsc-udf`). A copied plugin needs Node.js 20 or newer on `PATH` and nothing else: no `node_modules`, no install step. The bundle is generated output. The source of truth stays the TypeScript modules, and Bun runs them directly for development and tests.
 
 ## Tests
 
@@ -153,6 +156,10 @@ All tests use `bun:test`. Take the count from `bun test`'s own summary line; it 
 - `features/runner.ts` + `features/runner.test.ts` + `features/steps/*.ts` — a hand-rolled Gherkin runner that executes those scenarios against the real primitives.
 - `features/gate-properties.test.ts` — fast-check property tests for `gate()`.
 - `features/jcs-interop.test.ts` — RFC 8785 JCS canonicalisation interop for audit signing, driven by the pinned `features/jcs-vectors.json`.
+- `slack-runtime-build.test.ts` — the bundle build: it reproduces byte-for-byte from another path, and refuses tampered or missing artifacts, lockfile drift, nonliteral module loads and non-builtin externals.
+- `slack-runtime.test.ts` — launches a physical copy of the plugin's committed bundle with no dependency tree and no network, and checks the MCP handshake, the Channels capabilities and the exact tool list. It runs inside Docker and has no unconfined fallback: it needs Linux amd64, a non-root user, a running Docker daemon and the pinned image, pulled once with the `docker pull` line in `ci.yml`. Set `CCSC_TEST_NODE=/path/to/node` to run both files against another Node version.
+
+Both runtime files hard-link `node_modules` into the temp directory, so `TMPDIR` must be on the same filesystem as the checkout.
 
 ## Design docs (load-bearing contracts)
 
@@ -223,7 +230,7 @@ Layout spec, lifecycle state machine and supervisor contract: [`000-docs/session
 ## Conventions
 
 - Matches `anthropics/claude-plugins-official` patterns (file structure, naming, skills). The four skills under `skills/` are `configure`, `access`, `policy` (validates through `scripts/policy-validate.ts`) and `install`.
-- Bun is the runtime for development, tests and CI. Node.js (through `tsx`) and Docker are supported ways to run the server.
+- Bun is the runtime for development, tests and CI. The installed plugin runs the committed Node.js bundle (Node 20 or newer). The Dockerfile is a separate source-development recipe.
 - Epic / sub-epic titles read like English sentences, not code. Leaf bead titles can stay technical. `ccsc-v1b: Build the policy engine's core logic` ✓, not `29-A.Eval: evaluate() + load-time safety` ✗.
 - Issues → 2–5 themed epics (A/B split + sub-epics when >5 children). Don't ship one flat epic with 10 children.
 - Branch naming: `feat/<description>-bz-<bead-id>`, `fix/<description>-bz-<bead-id>`, `docs/<description>-bz-<bead-id>`. For several beads, chain a `-bz-<bead>` per bead (`feat/security-scanners-bz-bsz-bz-8g6`).

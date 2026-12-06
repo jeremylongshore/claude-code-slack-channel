@@ -29,7 +29,14 @@ export default {
   mutate: ['lib.ts', 'policy.ts', 'manifest.ts', 'journal.ts'],
   testRunner: 'command',
   commandRunner: {
-    command: 'bun test --timeout 15000',
+    // Named files, not a bare `bun test`: the two slack-runtime*.test.ts
+    // files must stay out of the mutation run. slack-runtime-build.test.ts
+    // rebuilds the Node bundle and compares bytes with the committed one,
+    // so it fails for every mutant of a bundled module and would report
+    // each one as killed, whatever the unit tests do. slack-runtime.test.ts
+    // needs a Docker image this workflow does not pull and adds minutes per
+    // mutant. A new test file that should kill mutants must be added here.
+    command: 'bun test --timeout 15000 ./server.test.ts ./validation-migration.test.ts ./features/',
   },
   // TS checker off. It was first disabled because tsconfig.json 'include'
   // was too narrow for the checker to watch manifest.ts and policy.ts.

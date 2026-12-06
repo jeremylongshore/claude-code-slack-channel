@@ -104,9 +104,10 @@ These are the gates CI will run. If any fail locally, the PR will fail
 in CI too — save yourself the round-trip:
 
 ```bash
+node scripts/build-runtime.mjs --check               # Committed runtime bundle is current
 bun run typecheck                                    # TypeScript strict
 bunx @biomejs/biome check .                          # Lint
-bun test --timeout 15000                             # All ~1,400 tests pass
+bun test --timeout 15000                             # All ~1,400 tests pass (needs Docker)
 bash scripts/coverage-floor.sh 95                    # 95% line + func coverage
 bun scripts/crap-score.ts --threshold 30             # Per-function complexity
 bunx depcruise --config .dependency-cruiser.js .     # Architecture rules
@@ -114,6 +115,14 @@ bash scripts/gherkin-lint.sh --path features/ --strict
 bash scripts/audit-harness verify                    # Tamper check
 bun audit --audit-level=high                         # Dependency advisories, no ignores
 ```
+
+If you change a runtime module that `server.ts` imports, `package.json` or
+`bun.lock`, rebuild the committed bundle with `node scripts/build-runtime.mjs`
+and commit the three regenerated `scripts/slack-channel-runtime.*` files in
+the same PR. If you change `package.json`, a workflow or
+`scripts/build-runtime.mjs`, also run `scripts/audit-harness init` afterwards
+and commit `.harness-hash`. A change to the builder needs both: rebuild first,
+then re-pin.
 
 Optional but appreciated for non-trivial logic changes:
 

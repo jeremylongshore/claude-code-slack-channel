@@ -13,3 +13,10 @@ features/jcs-vectors.json
 # Stryker config: holds the mutation break threshold (80) and the list of
 # mutated files. The harness defaults only match stryker.config.* names.
 stryker.conf.mjs
+
+# Runtime bundle builder (ccsc-udf). Its `--check` mode is the CI gate that
+# proves the committed bundle is what the locked sources produce. Unpinned,
+# one change could weaken the comparison and commit a matching bundle. The
+# bundle, notices and provenance files are not pinned here: `--check`
+# compares them byte for byte on every run.
+scripts/build-runtime.mjs

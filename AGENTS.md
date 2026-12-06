@@ -10,7 +10,8 @@ If you are an AI assistant helping a user with this repo, read this file FIRST.
 ## What this repo is
 
 CCSC is a two-way Slack ↔ Claude Code bridge via Slack Socket Mode and MCP stdio.
-A local TypeScript MCP server (Bun runtime) speaks Socket Mode to Slack and the
+A local TypeScript MCP server (Bun for source development, bundled Node.js >= 20
+for copied-plugin execution) speaks Socket Mode to Slack and the
 Model Context Protocol over stdio to a Claude Code session. The whole codebase
 is a security substrate: every inbound message passes a five-layer prompt-injection
 defense, every tool call is gated by a declarative policy engine, and every
@@ -37,8 +38,9 @@ but are actually unstated prerequisites:
    because DMs auto-route, but a channel test message will hit silence because
    the bot literally isn't in the channel to see the event. Fix: in Slack,
    open the channel → channel name → Integrations → Add an App → select the bot.
-2. **Bun must be installed.** README Option B falls back to Node.js via npx,
-   but requires editing `.mcp.json`. Default path is Bun; install from https://bun.sh.
+2. **Node.js >= 20 must be installed.** The copied plugin launches its committed
+   `scripts/slack-channel-runtime.mjs`; no dependency installation or config edit
+   is needed. Bun is required for source development and the existing test suite.
 3. **Claude Code must support Channels and use a supported Anthropic login.**
    The current Channels contract accepts either a `claude.ai` account or an
    Anthropic Console API key. Team and Enterprise organizations must also have
@@ -51,6 +53,8 @@ but are actually unstated prerequisites:
 ```bash
 bun install                                              # Install deps (no lifecycle hook mutation)
 bun run hooks:install                                    # Explicitly install maintainer Git hooks
+node scripts/build-runtime.mjs                           # Rebuild committed distribution
+node scripts/build-runtime.mjs --check                   # Fail on generated artifact drift
 bun run typecheck                                        # tsc --noEmit
 bun test --timeout 15000                                 # Full suite (~1,400 tests)
 bun test server.test.ts                                  # Unit + integration suite
@@ -79,7 +83,10 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
   - `journal.ts` MUST NOT import `policy.ts` (no-journal-imports-policy).
   - `admin.ts` MUST NOT import `manifest.ts` (no-admin-imports-manifest).
 - Five runtime deps only: `@modelcontextprotocol/sdk`, `@slack/web-api`,
-  `@slack/socket-mode`, `zod`, and `tsx` (the launcher `.mcp.json` uses).
+  `@slack/socket-mode`, `zod`, and `tsx`. `.mcp.json` no longer launches
+  through `tsx`: it runs the committed Node bundle
+  `scripts/slack-channel-runtime.mjs`, built by `scripts/build-runtime.mjs`
+  with the dev-only, exactly pinned `esbuild`.
   Adding another needs explicit justification.
 
 ## Where things live
@@ -110,14 +117,17 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
 **Tests**:
 - `server.test.ts` — primary unit + integration suite (uses `bun:test`).
 - `validation-migration.test.ts` — parity checks for the Zod major upgrade (ADR-005).
+- `slack-runtime-build.test.ts` — the bundle build reproduces and refuses tampering.
+- `slack-runtime.test.ts` — launches the committed bundle from a plugin copy
+  inside Docker (required; no unconfined fallback).
 - `features/*.feature` + `features/steps/*.ts` — hand-rolled Gherkin runner.
 - `features/runner.test.ts` — exercises the runner itself.
 - `features/jcs-interop.test.ts`, `features/gate-properties.test.ts` — cross-cutting
   contract tests (JCS canonicalization, gate property-based fuzz).
 
 Gherkin features, `features/jcs-vectors.json`, `.dependency-cruiser.js`,
-`stryker.conf.mjs`, `package.json` and every file in `.github/workflows/`
-are pinned by `.harness-hash`; any byte edit requires
+`stryker.conf.mjs`, `package.json`, `scripts/build-runtime.mjs` and every
+file in `.github/workflows/` are pinned by `.harness-hash`; any byte edit requires
 `scripts/audit-harness init` to re-pin, committed with the edit, before
 CI passes.
 
@@ -160,9 +170,18 @@ bun scripts/crap-score.ts --threshold 30             # No function over 30
 bunx depcruise --config .dependency-cruiser.js .     # No architecture violations
 ```
 
-The CI workflow `ci.yml` runs nine gates in this order: typecheck → Biome lint
-→ test → coverage floor → depcruise → gherkin-lint → harness-hash verify →
-`bun audit` → crap-score. All must pass to merge.
+The CI workflow `ci.yml` first checks the committed runtime bundle
+(`node scripts/build-runtime.mjs --check`), then runs nine gates in this
+order: typecheck → Biome lint → test → coverage floor → depcruise →
+gherkin-lint → harness-hash verify → `bun audit` → crap-score. It ends by
+repeating the bundle check and the two runtime test files on Node 20.0.0.
+All must pass to merge.
+
+Any edit to a runtime module that `server.ts` imports, to `package.json` or
+to `bun.lock` needs `node scripts/build-runtime.mjs` and a commit of the
+three regenerated `scripts/slack-channel-runtime.*` files, or the bundle
+check fails. If `package.json` changed, run `scripts/audit-harness init`
+after the rebuild.
 
 ## Repo conventions
 
