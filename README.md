@@ -276,13 +276,14 @@ Every decision the gate makes is journaled to `~/.claude/channels/slack/audit.lo
 node scripts/slack-channel-runtime.mjs --verify-audit-log ~/.claude/channels/slack/audit.log
 
 # Operator key lifecycle (Ed25519 over RFC 8785 JCS):
-bun audit-key-cli.ts init       # generate keypair, encrypt private half to .env, print public key
-bun audit-key-cli.ts rotate     # fresh keypair, re-sign chain head, archive the old public key
-bun audit-key-cli.ts verify     # verify the log against active + archived public keys
-bun audit-key-cli.ts show       # print active public key + key id
+bun scripts/audit-key.ts init    # generate a keypair, SOPS-encrypt it to the key file, print the public key
+bun scripts/audit-key.ts rotate --reason=scheduled-90day --confirm-bridge-stopped
+                                 # stop the bridge first: signs one last key-rotation event with the old key,
+                                 # archives the old key file, swaps in a new keypair, prints the new public key
+bun scripts/audit-key.ts help    # every flag and the operator workflow
 ```
 
-The key is loaded at boot from SOPS+age-encrypted `.env`. Run with `--no-audit-signing` to fall back to hash-chain-only. Design + rotation lifecycle: [`000-docs/audit-journal-architecture.md`](000-docs/audit-journal-architecture.md) and [`000-docs/key-management.md`](000-docs/key-management.md).
+The key is loaded at boot from its own SOPS+age-encrypted file, `~/.claude/channels/slack/audit.key.sops.yaml`. Run with `--no-audit-signing` to fall back to hash-chain-only. Design + rotation lifecycle: [`000-docs/audit-journal-architecture.md`](000-docs/audit-journal-architecture.md) and [`000-docs/key-management.md`](000-docs/key-management.md).
 
 ## Reliability & crash-safety
 
