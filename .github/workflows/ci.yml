@@ -28,14 +28,14 @@ jobs:
         run: bun run typecheck
 
       - name: Biome lint (Wall 7b — static analysis)
-        # Initial adoption with a curated rule set known to already pass on
-        # the repo: correctness (noConstAssign, noUnreachable, etc.), security
-        # (noGlobalEval), suspicious (noDebugger, noFocusedTests/noSkippedTests
-        # — catches .skip/.only regressions alongside the existing grep-based
-        # check), and complexity (noExtraBooleanCast, noUselessConstructor).
-        # Formatter is disabled to keep this PR a no-op on existing style.
-        # Tightening to recommended + specific style rules is tracked in
-        # follow-up bds (see 000-docs/QUALITY_GATES.md §7b for the roadmap).
+        # Lint, format and import order over every root *.ts module plus
+        # features/ and scripts/ (the include list is in biome.json). The
+        # rule set is curated, not Biome's recommended set: correctness
+        # (noConstAssign, noUnreachable, noUnusedImports, ...), security
+        # (noGlobalEval), suspicious (noDebugger, noFocusedTests and
+        # noSkippedTests, which catch .skip/.only regressions), complexity
+        # and style. The formatter is on, so a formatting diff fails this
+        # step. See 000-docs/QUALITY_GATES.md §7b for the roadmap.
         run: bunx @biomejs/biome check .
 
       - name: Test
@@ -53,34 +53,33 @@ jobs:
 
       - name: Gherkin lint (Wall 1)
         # Enforces declarative-style acceptance contracts for the security
-        # primitives. See features/README.md. Lint-only today — runner deferred.
+        # primitives. See features/README.md. This step only lints the
+        # wording; the Test step executes the scenarios through
+        # features/runner.test.ts.
         run: bash scripts/gherkin-lint.sh --path features/ --strict
 
       - name: Harness-hash verify (tamper check)
-        # Pins features/*.feature and .dependency-cruiser.js by SHA-256. Any
-        # byte edit to a pinned file without re-running --init fails here.
-        run: bash scripts/harness-hash.sh --verify
+        # The vendored audit harness compares .harness-hash against the
+        # SHA-256 of every pinned file: the acceptance scenarios and JCS
+        # vectors, .dependency-cruiser.js, stryker.conf.mjs, package.json and
+        # every workflow, this one included. A byte edit to any of them
+        # without `scripts/audit-harness init` in the same change fails here,
+        # so a gate cannot be weakened as a side effect of an ordinary edit.
+        run: bash scripts/audit-harness verify
 
       - name: Dependency vulnerability audit (bun audit)
-        # Native bun gate against the GitHub Advisory Database. Only fails on
-        # NEW high/critical advisories; known highs in transitive deps we cannot
-        # patch from this repo are ignored until the owning package ships a fix.
-        # Ignores (all transitive, not reachable via our public surface):
-        #   GHSA-j3q9-mxjg-w52f — path-to-regexp in @modelcontextprotocol/sdk
-        #   GHSA-7p8r-x3mc-p8w7 — fast-uri via ajv (MCP SDK + stryker)
-        #   GHSA-mwp4-54f8-5fhr — ip-address via express-rate-limit (MCP SDK)
-        #   GHSA-rgw5-rvv9-x895 — brace-expansion via minimatch (stryker only)
-        # Tracked: reopen when SDK/stryker bump the nested deps.
-        run: >
-          bun audit --audit-level=high
-          --ignore=GHSA-j3q9-mxjg-w52f
-          --ignore=GHSA-7p8r-x3mc-p8w7
-          --ignore=GHSA-mwp4-54f8-5fhr
-          --ignore=GHSA-rgw5-rvv9-x895
+        # Native bun gate against the GitHub Advisory Database. Fails on any
+        # high or critical advisory in the lockfile. There are no ignores:
+        # a new advisory is fixed with a dependency bump or an override in
+        # package.json. If one ever has to be ignored, add the flag here with
+        # the advisory ID, the dependency path and the bead that tracks its
+        # removal.
+        run: bun audit --audit-level=high
 
       - name: Cyclomatic complexity (Wall 5 — ideal gate)
         # TS-aware AST walker over production sources. Threshold set to 30 —
         # the Wall 5 ideal. All four prior outliers (MCP dispatch, interactive
-        # handler, handleMessage, gate) refactored under ccsc-53g. Current
-        # ceiling is 28 (server.ts) — ~2 points of headroom.
+        # handler, handleMessage, gate) refactored under ccsc-53g. There is no
+        # headroom: the most complex function in server.ts scores exactly 30,
+        # so a new branch there fails this step. Extract a helper instead.
         run: bun scripts/crap-score.ts --threshold 30

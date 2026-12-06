@@ -1,0 +1,15 @@
+# Extra files for scripts/audit-harness to pin in .harness-hash, on top of
+# the vendored harness defaults (features/**/*.feature, .dependency-cruiser.js,
+# package.json, .github/workflows/*.yml). One glob per line.
+#
+# After editing this file or any pinned file, run `scripts/audit-harness init`
+# and commit the new .harness-hash in the same commit.
+
+# RFC 8785 JCS interop vectors (ccsc-713). A silent edit would let an
+# incompatible canonicalJson change land without breaking signature
+# verification on existing audit logs.
+features/jcs-vectors.json
+
+# Stryker config: holds the mutation break threshold (80) and the list of
+# mutated files. The harness defaults only match stryker.config.* names.
+stryker.conf.mjs

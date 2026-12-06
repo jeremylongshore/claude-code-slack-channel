@@ -38,7 +38,8 @@ This is keyed on **scope, not on who you are** — it applies to everyone:
 ## Dev environment
 
 Prerequisites are in [`README.md` § Prerequisites](README.md#prerequisites):
-Bun ≥ 1.0, Claude Code ≥ v2.1.80, `claude.ai` login.
+Bun ≥ 1.0, a current Claude Code build with Channels support, and a
+`claude.ai` account or Anthropic Console API key.
 
 ```bash
 git clone https://github.com/jeremylongshore/claude-code-slack-channel.git
@@ -46,7 +47,7 @@ cd claude-code-slack-channel
 bun install
 bun run hooks:install # Explicitly enable the repository's Husky quality gates
 bun run typecheck   # sanity check
-bun test            # 986+ tests should pass green
+bun test            # all ~1,400 tests should pass green
 ```
 
 If you want to run the MCP server against a real Slack workspace while
@@ -84,14 +85,18 @@ claude --dangerously-load-development-channels server:slack
   - **Test plan** — markdown checklist of what you verified.
   - **Closes <bead-id>** — reference the bead this ships (if applicable).
 - One PR = one logical unit. Don't bundle unrelated changes.
-- **Gemini auto-reviews PRs** via the GitHub App. Round-1 findings are
-  usually legitimate — address them in fix-up commits, NOT by force-push.
-  See `~/.claude/CLAUDE.md` § "Autonomous git on feature branches" for
-  the canonical Gemini-review loop.
-- **Required CI**: `Typecheck` (the 9-gate sweep), `gitleaks`, `CodeQL`,
-  `Scorecard`. All must be green before merge.
-- **Branch protection**: `Typecheck` is the required status check with
-  `strict: true` (PR must be up-to-date with `main`).
+- **Greptile auto-reviews PRs** via its GitHub App (configured in
+  `.greptile/`). Round-1 findings are usually legitimate — address them
+  in fix-up commits, NOT by force-push. The review is advisory.
+- **Required CI**: three checks must pass before a PR can merge, and
+  branch protection on `main` enforces all three: `Typecheck` (the
+  nine-gate sweep), `gitleaks` (secret scan) and
+  `Analyze (javascript-typescript) (javascript-typescript)` (CodeQL).
+- **Branch protection** also sets `strict: true`: a PR must be up to date
+  with `main`, and the three checks must pass on that up-to-date commit.
+- **Not merge requirements**: OpenSSF Scorecard runs weekly and on pushes
+  to `main`, and Stryker mutation testing runs weekly. Neither reports on
+  pull requests.
 
 ## Quality gates (run before pushing)
 
@@ -101,13 +106,13 @@ in CI too — save yourself the round-trip:
 ```bash
 bun run typecheck                                    # TypeScript strict
 bunx @biomejs/biome check .                          # Lint
-bun test --timeout 15000                             # 986+ tests pass
+bun test --timeout 15000                             # All ~1,400 tests pass
 bash scripts/coverage-floor.sh 95                    # 95% line + func coverage
 bun scripts/crap-score.ts --threshold 30             # Per-function complexity
 bunx depcruise --config .dependency-cruiser.js .     # Architecture rules
 bash scripts/gherkin-lint.sh --path features/ --strict
-bash scripts/harness-hash.sh --verify                # Tamper check
-bun audit --audit-level=high --ignore=GHSA-j3q9-mxjg-w52f
+bash scripts/audit-harness verify                    # Tamper check
+bun audit --audit-level=high                         # Dependency advisories, no ignores
 ```
 
 Optional but appreciated for non-trivial logic changes:
@@ -120,7 +125,8 @@ bunx stryker run    # Mutation testing (~45 min) — see 000-docs/MUTATION_REPOR
 
 These are enforced by `.dependency-cruiser.js` and will fail CI:
 
-- `server.ts` MUST NOT import `manifest.ts` (31-A.4 invariant).
+- `policy.ts` MUST NOT import `manifest.ts` (31-A.4 invariant, no-policy-imports-manifest).
+  `server.ts` does import it, to wire the `publish_manifest` tool; that is allowed.
 - `journal.ts` MUST NOT import `policy.ts` (no-journal-imports-policy).
 - `admin.ts` MUST NOT import `manifest.ts` (no-admin-imports-manifest).
 

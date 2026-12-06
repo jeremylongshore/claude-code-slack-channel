@@ -16,6 +16,7 @@ filenames remain stable.
 - [ADR 002 — Architecture patterns from a peer runtime audit](ADR-002-architecture-patterns-from-peer-runtime-audit.md)
 - [ADR 003 — Permission request thread correlation](ADR-003-permission-request-thread-correlation.md)
 - [ADR 004 — Claude Tag positioning and Block Kit decision](ADR-004-claude-tag-positioning-and-block-kit-decision.md)
+- [ADR 005 — Patched validation compatibility](ADR-005-patched-validation-compatibility.md)
 - [Auto remediation report](AUTO_REMEDIATION_REPORT.md)
 - [Mutation testing baseline](MUTATION_REPORT.md)
 - [Quality gates](QUALITY_GATES.md)

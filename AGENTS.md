@@ -52,7 +52,7 @@ but are actually unstated prerequisites:
 bun install                                              # Install deps (no lifecycle hook mutation)
 bun run hooks:install                                    # Explicitly install maintainer Git hooks
 bun run typecheck                                        # tsc --noEmit
-bun test --timeout 15000                                 # Full suite (~1170 tests)
+bun test --timeout 15000                                 # Full suite (~1,400 tests)
 bun test server.test.ts                                  # Unit + integration suite
 bun test features/runner.test.ts                         # Gherkin scenario runner
 bunx @biomejs/biome check .                              # Lint
@@ -60,7 +60,7 @@ bash scripts/coverage-floor.sh 95                        # 95% line + function g
 bun scripts/crap-score.ts --threshold 30                 # Per-function complexity ≤ 30
 bunx depcruise --config .dependency-cruiser.js .         # Import-graph invariants
 bash scripts/gherkin-lint.sh --path features/ --strict   # Wall 1 acceptance lint
-bash scripts/harness-hash.sh --verify                    # Tamper check on pinned files
+bash scripts/audit-harness verify                        # Tamper check on pinned files
 ```
 
 Run a single test by name filter: `bun test server.test.ts -t "should reject"`.
@@ -74,11 +74,13 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
 - **95% line + function coverage floor.** Enforced by `scripts/coverage-floor.sh`.
 - **CRAP score per-function max 30.** Enforced by `scripts/crap-score.ts`.
 - **Architecture invariants** (enforced by `.dependency-cruiser.js`):
-  - `server.ts` MUST NOT import `manifest.ts` (31-A.4 invariant).
+  - `policy.ts` MUST NOT import `manifest.ts` (31-A.4 invariant, no-policy-imports-manifest).
+    `server.ts` does import it, to wire the `publish_manifest` tool; that is allowed.
   - `journal.ts` MUST NOT import `policy.ts` (no-journal-imports-policy).
   - `admin.ts` MUST NOT import `manifest.ts` (no-admin-imports-manifest).
-- Four runtime deps only: `@modelcontextprotocol/sdk`, `@slack/web-api`,
-  `@slack/socket-mode`, `zod`. Adding a fifth needs explicit justification.
+- Five runtime deps only: `@modelcontextprotocol/sdk`, `@slack/web-api`,
+  `@slack/socket-mode`, `zod`, and `tsx` (the launcher `.mcp.json` uses).
+  Adding another needs explicit justification.
 
 ## Where things live
 
@@ -93,7 +95,7 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
 | `policy.ts` | Policy engine (`evaluate`, shadow linter, monotonicity check) |
 | `manifest.ts` | Bot-manifest protocol |
 | `crypto.ts` | Ed25519 signing primitives |
-| `acp-adapter.ts` | Agent-Communication-Protocol adapter |
+| `acp-adapter.ts` | Agent Client Protocol (ACP) stdio boundary adapter |
 | `policy-dispatch.ts` | Policy decision routing |
 | `nonce-hitl.ts` | Nonce-bound human-in-the-loop approval |
 | `admin.ts` | Admin command routing (gate → policy → journal → tmux) |
@@ -107,17 +109,20 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
 
 **Tests**:
 - `server.test.ts` — primary unit + integration suite (uses `bun:test`).
+- `validation-migration.test.ts` — parity checks for the Zod major upgrade (ADR-005).
 - `features/*.feature` + `features/steps/*.ts` — hand-rolled Gherkin runner.
 - `features/runner.test.ts` — exercises the runner itself.
 - `features/jcs-interop.test.ts`, `features/gate-properties.test.ts` — cross-cutting
   contract tests (JCS canonicalization, gate property-based fuzz).
 
-Gherkin features and `.dependency-cruiser.js` are pinned by `.harness-hash`;
-any byte edit requires `bash scripts/harness-hash.sh --init` to re-pin
-before CI passes.
+Gherkin features, `features/jcs-vectors.json`, `.dependency-cruiser.js`,
+`stryker.conf.mjs`, `package.json` and every file in `.github/workflows/`
+are pinned by `.harness-hash`; any byte edit requires
+`scripts/audit-harness init` to re-pin, committed with the edit, before
+CI passes.
 
 **Design docs** (`000-docs/`):
-- `THREAT-MODEL.md` — trust boundaries, T1–T10 threats, invariants.
+- `THREAT-MODEL.md` — trust boundaries, T1–T12 threats, invariants.
 - `audit-journal-architecture.md` — hash chain, redaction, verify command.
 - `policy-evaluation-flow.md` — `evaluate()` decision procedure.
 - `session-state-machine.md` — supervisor contract + lifecycle.
@@ -142,20 +147,20 @@ before CI passes.
   work is bead-tracked.
 - **Don't modify `CLAUDE.md`.** That's the maintainer's private reference,
   not user-facing guidance.
-- **Don't add a 5th runtime dependency without explicit justification.**
+- **Don't add another runtime dependency without explicit justification.**
 
 ## How to verify work
 
 ```bash
 bun run typecheck                                    # No errors
-bun test --timeout 15000                             # 1170+ tests pass
+bun test --timeout 15000                             # All ~1,400 tests pass
 bunx @biomejs/biome check .                          # Lint clean
 bash scripts/coverage-floor.sh 95                    # Coverage ≥ 95%
 bun scripts/crap-score.ts --threshold 30             # No function over 30
 bunx depcruise --config .dependency-cruiser.js .     # No architecture violations
 ```
 
-The CI workflow `ci.yml` runs eight gates in this order: typecheck → Biome lint
+The CI workflow `ci.yml` runs nine gates in this order: typecheck → Biome lint
 → test → coverage floor → depcruise → gherkin-lint → harness-hash verify →
 `bun audit` → crap-score. All must pass to merge.
 
@@ -167,8 +172,11 @@ The CI workflow `ci.yml` runs eight gates in this order: typecheck → Biome lin
 - **One PR per logical unit.** Don't bundle unrelated changes.
 - **Address AI review feedback with fix-up commits.** Never force-push to
   "clean up" a PR — round-trip diffs are part of the audit trail.
-- **Required CI**: `Typecheck` is the required status check on branch
-  protection. Don't merge with anything red.
+- **Required CI**: branch protection on `main` requires three checks,
+  `Typecheck`, `gitleaks` and
+  `Analyze (javascript-typescript) (javascript-typescript)` (CodeQL), with
+  `strict: true`. OpenSSF Scorecard and Stryker mutation testing run on a
+  schedule and are not merge requirements. Don't merge with anything red.
 - **`bd close <id> -r "<evidence>"`** when work ships. Evidence = PR number,
   commit SHA, and what was verified (tests, lint, CI).
 
@@ -200,7 +208,7 @@ back.
   shipping — see ADR-004 amendment (PR #281).
 - **Security primitives are frozen contracts.** `gate()`, `assertSendable()`,
   `assertOutboundAllowed()`, `evaluate()` (PolicyDecision is one of
-  `allow | deny | require_approval` — DO NOT add a 4th kind like `warn`).
+  `allow | deny | require` — DO NOT add a 4th kind like `warn`).
   See `.dependency-cruiser.js` for the import-graph invariants. Changes
   to any of these need an ADR.
 
