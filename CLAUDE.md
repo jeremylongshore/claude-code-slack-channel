@@ -98,7 +98,7 @@ Greptile reviews PRs through its GitHub App, configured in `.greptile/`. Read it
 
 `main` is protected with `Typecheck` required and `strict: true`, so a PR must be up to date with `main` before it merges. CodeQL and gitleaks report on every PR but branch protection does not require them (`ccsc-hxf` tracks reconciling `CONTRIBUTING.md` with that).
 
-Merge through the maintainer's merge guard. It is stricter than branch protection: it refuses unless every check that reports on the PR (`Typecheck`, CodeQL, gitleaks, `Greptile Review`) passed on the exact head commit:
+Merge through the maintainer's merge guard. It is stricter than branch protection: it refuses unless every check that reported on the exact head commit passed (`Typecheck`, CodeQL, gitleaks, and `Greptile Review` when Greptile reviews that push):
 
 ```bash
 safe-merge jeremylongshore/claude-code-slack-channel <N> --squash   # --dry-run explains a refusal
