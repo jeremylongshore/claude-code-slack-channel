@@ -308,7 +308,12 @@ export async function deliverChunkedReplyDurably(
   let firstTs: string | undefined
   let delivered = 0
   for (const record of records) {
-    const obligation: DeliveryObligation = { ...record, attempts: 0, state: 'pending', createdAt: 0 }
+    const obligation: DeliveryObligation = {
+      ...record,
+      attempts: 0,
+      state: 'pending',
+      createdAt: 0,
+    }
     const idemKey = deliveryIdempotencyKey(obligation)
     try {
       const ts = await deps.post(obligation, idemKey)
@@ -319,7 +324,11 @@ export async function deliverChunkedReplyDurably(
       const code = extractSlackErrorCode(err)
       const lastError = code ?? (err instanceof Error ? err.message : String(err))
       if (classifyDeliveryError(code) === 'non-retryable') {
-        await markObligation(handle, token, obligation.id, { state: 'dead', attempts: 1, lastError })
+        await markObligation(handle, token, obligation.id, {
+          state: 'dead',
+          attempts: 1,
+          lastError,
+        })
         throw err
       }
       // Transient: leave this chunk (and every later one) pending and STOP — the
@@ -413,7 +422,11 @@ export async function beginDurableStream(
       return markObligation(handle, token, reply.id, { state: 'delivered', attempts: 1 })
     },
     markDead(reason: string): Promise<void> {
-      return markObligation(handle, token, reply.id, { state: 'dead', attempts: 1, lastError: reason })
+      return markObligation(handle, token, reply.id, {
+        state: 'dead',
+        attempts: 1,
+        lastError: reason,
+      })
     },
   }
 }
@@ -585,12 +598,20 @@ export async function deliverFileReplyDurably(
       const nonRetryable =
         err instanceof ExfilBlockedError || classifyDeliveryError(code) === 'non-retryable'
       if (nonRetryable) {
-        await markObligation(handle, token, obligation.id, { state: 'dead', attempts: 1, lastError })
+        await markObligation(handle, token, obligation.id, {
+          state: 'dead',
+          attempts: 1,
+          lastError,
+        })
         throw err
       }
       // Transient: leave this item (and every later one) pending and STOP — the
       // poller redelivers the tail in order.
-      await markObligation(handle, token, obligation.id, { state: 'pending', attempts: 1, lastError })
+      await markObligation(handle, token, obligation.id, {
+        state: 'pending',
+        attempts: 1,
+        lastError,
+      })
       return { status: 'queued', delivered, pending: total - delivered }
     }
   }
