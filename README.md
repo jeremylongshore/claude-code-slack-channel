@@ -288,7 +288,7 @@ Security-critical code earns a hard gate. `ci.yml` runs nine checks in sequence 
 |---|---|
 | `bun run typecheck` | TypeScript strict, no `any` escape hatches |
 | Biome lint | curated rule set |
-| `bun test` | **1,251 tests / 6,782 assertions** across unit + property + Gherkin suites |
+| `bun test` | **1,406 tests / 7,063 assertions** across unit + property + Gherkin suites |
 | coverage floor | **≥ 95%** line + function (`scripts/coverage-floor.sh`) |
 | dependency-cruiser | architecture invariants (e.g. `policy.ts` may never import `manifest.ts`) |
 | Gherkin lint | acceptance-feature style, `--strict` |
@@ -296,7 +296,7 @@ Security-critical code earns a hard gate. `ci.yml` runs nine checks in sequence 
 | `bun audit` | dependency CVEs at `--audit-level=high` |
 | crap-score | cyclomatic-complexity ceiling (30) |
 
-Out of band: **CodeQL**, **gitleaks** secret scanning, **OpenSSF Scorecard**, and manual **Stryker mutation testing** (`bunx stryker run`, baselines in [`000-docs/MUTATION_REPORT.md`](000-docs/MUTATION_REPORT.md)). The seven Wall-1 acceptance primitives (61 scenarios across 7 `.feature` files) live in [`features/*.feature`](features/) and run against the real code via a hand-rolled Gherkin runner.
+Out of band: **CodeQL**, **gitleaks** secret scanning, **OpenSSF Scorecard**, and weekly **Stryker mutation testing** (the `Mutation` workflow, baselines in [`000-docs/MUTATION_REPORT.md`](000-docs/MUTATION_REPORT.md)). The seven Wall-1 acceptance primitives (61 scenarios across 7 `.feature` files) live in [`features/*.feature`](features/) and run against the real code via a hand-rolled Gherkin runner.
 
 ```bash
 bun test                  # full suite

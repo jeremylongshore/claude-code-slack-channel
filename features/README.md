@@ -15,6 +15,8 @@ bots.
 | `outbound_reply_filter.feature` | `assertOutboundAllowed()` | `lib.ts` |
 | `policy_evaluation.feature` | `evaluate()` | `policy.ts` |
 | `audit_chain_verifier.feature` | `verifyJournal()` | `journal.ts` |
+| `admin_commands.feature` | admin command dispatcher | `admin.ts` |
+| `tier-shadow.feature` | `detectShadowing()` | `policy.ts` |
 
 ## Ownership rule (engineer-owned)
 
@@ -34,7 +36,7 @@ To update a scenario:
 
 ## Runner status — fully wired (ccsc-mjw)
 
-The runner is wired. All 37 scenarios across the five feature files
+The runner is wired. All 61 scenarios across the seven feature files
 execute as bun:test tests via `features/runner.test.ts`. Run them
 alongside the main suite:
 
@@ -54,6 +56,8 @@ Architecture:
 | `features/steps/outbound.ts` | Step defs for `outbound_reply_filter.feature` → `assertOutboundAllowed()` |
 | `features/steps/policy.ts` | Step defs for `policy_evaluation.feature` → `evaluate()` in `policy.ts` |
 | `features/steps/journal.ts` | Step defs for `audit_chain_verifier.feature` → `verifyJournal()` |
+| `features/steps/admin.ts` | Step defs for `admin_commands.feature` → the dispatcher in `admin.ts` |
+| `features/steps/tier-shadow.ts` | Step defs for `tier-shadow.feature` → `detectShadowing()` in `policy.ts` |
 
 The CI lint gate still runs and guards the .feature files from
 imperative-verb / structural violations:
@@ -65,7 +69,7 @@ bash scripts/gherkin-lint.sh --path features/ --strict
 ## Pinning (tamper guard)
 
 The manifest at `.harness-hash` pins every `.feature` file here, plus
-the architecture rule configs and coverage thresholds. The tamper
+`features/jcs-vectors.json` and `.dependency-cruiser.js`. The tamper
 guard runs in CI:
 
 ```bash
