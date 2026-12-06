@@ -4,182 +4,178 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-Slack channel for the Claude Code — two-way chat bridge via Socket Mode + MCP stdio.
-
-> **`AGENTS.md` is the cross-tool sibling of this file.** Top-level `AGENTS.md` follows the open [agents.md](https://agents.md) spec and is the instruction surface read by non-Claude assistants (Codex CLI, Cursor, Cline, Gemini CLI, Copilot, etc.). This `CLAUDE.md` is the Claude-Code-specific layer. When a fact in one (architecture, security model, gates) changes, update both — they must not drift.
-
-## Architecture
-
-Bun/TypeScript, strict mode. ~17 production source files (LoC drifts every commit — run `wc -l *.ts` for current). The load-bearing core:
-
-| File | ~LoC | Purpose |
-|---|---|---|
-| `server.ts` | 3820 | Stateful runtime — Slack client bootstrap, MCP server, event handlers, file I/O |
-| `lib.ts` | 2552 | Pure functions — `gate()`, `assertSendable()`, `assertOutboundAllowed()`, session types, audit-receipt + idempotent-send helpers |
-| `supervisor.ts` | 1810 | `SessionSupervisor` — activate / deactivate / quiesce, idle reaper, quarantine (Epic 32), outbox drain (`drainOutbox`, ccsc-o7x) |
-| `journal.ts` | 1461 | Hash-chained audit log — `JournalWriter`, `verifyJournal`, redactor (Epic 30-A) |
-| `policy.ts` | 818 | Declarative policy engine — `evaluate()`, `detectShadowing`, `checkMonotonicity` (Epic 29) |
-| `manifest.ts` | 573 | Bot-manifest protocol — schema, publish-side validation, subset check (Epic 31) |
-
-Supporting modules (epic-scoped; each file header carries its `ccsc-*` bead tag):
-
-| File(s) | Purpose |
-|---|---|
-| `crypto.ts` · `audit-key-loader.ts` · `audit-key-cli.ts` | Ed25519 audit-event signing over RFC 8785 JCS + keypair load/CLI (journal v2) |
-| `admin.ts` · `mute-store.ts` · `nonce-hitl.ts` | Operator admin command dispatcher, peer-bot mute store, HMAC-nonce cross-channel HITL approval |
-| `policy-dispatch.ts` | Side-effect-free dispatcher routing a gated call through `evaluate()` to allow/deny/require |
-| `peer-bot-rate-limit.ts` | Per-(channel, bot_id) sliding-window limit breaking A→B→A runaway loops |
-| `stream-reply.ts` | Progressive Slack reply via `chat.update` |
-| `acp-adapter.ts` | Agent Client Protocol (ACP) stdio boundary adapter |
-| `slack-delivery.ts` | Slack-`WebClient` adapter (~738 LoC) for the crash-safe reply-delivery outbox (ccsc-o7x): `findDelivered` / `post` with the idempotency key stamped into message metadata. Kept a sibling of `server.ts` so it can be unit-tested against a faked client without triggering server module-load side effects; the idempotent-send logic itself lives in `lib.ts` (`makeIdempotentSend`, `deliveryIdempotencyKey`). |
-
-Runtime dependencies: `@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod`, `tsx`. No frameworks.
+A Slack channel for Claude Code: a two-way chat bridge that speaks Socket Mode to Slack and MCP over stdio to a Claude Code session.
 
 ```
 Slack workspace → Socket Mode WebSocket → server.ts → MCP stdio → Claude Code
 ```
 
-**`lib.ts`** contains all pure, testable logic. Side-effect-free — accepts dependencies as parameters. When adding logic, put pure functions here and keep `server.ts` for wiring.
+Slack messages become model input, so the whole codebase is a prompt-injection boundary. The security sections below are the point of the project, not an appendix.
 
-**`server.ts`** handles stateful concerns: Slack client bootstrap, token loading, MCP server registration, event listeners, file I/O.
-
-**`policy.ts`, `manifest.ts`, `journal.ts`, `supervisor.ts`** are epic-scoped modules with their own design docs (see below). **31-A.4 isolation invariant**: `policy.ts` (and `admin.ts`) must NEVER import `manifest.ts` — the manifest module is advertising-only, the policy engine is authoritative, so "advertisements are not grants." Enforced by `.dependency-cruiser.js` (`no-policy-imports-manifest`, `no-admin-imports-manifest`) plus a compile-time import-graph test in `server.test.ts`. (`server.ts` itself *does* import `manifest.ts` to wire the `publish_manifest` tool — that's allowed; the ban is specifically policy/admin → manifest.)
+> **`AGENTS.md` is the cross-tool sibling of this file.** Top-level `AGENTS.md` follows the open [agents.md](https://agents.md) spec and is the instruction surface read by non-Claude assistants (Codex CLI, Cursor, Cline, Gemini CLI, Copilot, etc.). This `CLAUDE.md` is the Claude-Code-specific layer. When a fact in one (architecture, security model, gates) changes, update both — they must not drift.
 
 ## Commands
 
 ### Everyday
 
 ```bash
-bun install                              # Install deps
-bun run typecheck                        # TypeScript strict check (tsc --noEmit)
-bun test                                 # Run test suite (bun:test) — ~1,251 tests
-bun test --timeout 15000                 # Match CI's timeout
+bun install                              # Install deps. Runs no lifecycle scripts.
+bun run hooks:install                    # One-time: install the husky git hooks (see below)
+bun run typecheck                        # tsc --noEmit, strict
+bun test                                 # Full suite: ~1,400 tests across five files, ~20s
+bun test --timeout 15000                 # The timeout the coverage gate and Stryker use
 bun test --watch                         # Watch mode
-bun test --test-name-pattern "gate"      # Run tests matching a pattern
-bun test server.test.ts                  # Just the unit suite (skip Gherkin runner)
-bun test features/runner.test.ts         # Just the Gherkin scenarios (61 across 7 .feature files)
-bun server.ts                            # Run server directly
+bun test server.test.ts                  # One file
+bun test -t "gate"                       # Only tests whose name matches the regex
+bun test features/runner.test.ts         # Just the 61 Gherkin scenarios
+bun server.ts                            # Run the server directly
 npx tsx server.ts                        # Node.js fallback
+bun server.ts --verify-audit-log <path>  # Verify a journal's hash chain and signatures
 ```
 
-### Quality gates (mirrored from CI)
+### Quality gates (same order as `ci.yml`)
 
 ```bash
-bunx @biomejs/biome check .              # Lint — curated rule set (Wall 7b)
-bash scripts/coverage-floor.sh 95        # Coverage floor — 95% line + func
-bunx depcruise --config .dependency-cruiser.js .   # Architecture rules (Wall 7d)
-bash scripts/gherkin-lint.sh --path features/ --strict   # Wall 1 lint
-bash scripts/harness-hash.sh --verify    # Tamper check for pinned artifacts
-bun audit --audit-level=high --ignore=GHSA-j3q9-mxjg-w52f   # Dep CVE scan
-bun scripts/crap-score.ts --threshold 30 # Cyclomatic complexity gate (Wall 5 ideal, tightened from 85 in ccsc-510)
-bash scripts/bias-count.sh /tmp/test-scan   # Test-suite bias audit (manual)
+bun run typecheck
+bunx @biomejs/biome check .                               # Lint + format
+bun test
+bash scripts/coverage-floor.sh 95                         # 95% line + function floor
+bunx depcruise --config .dependency-cruiser.js .          # Architecture rules
+bash scripts/gherkin-lint.sh --path features/ --strict
+bash scripts/harness-hash.sh --verify                     # Tamper check for pinned artifacts
+bun audit --audit-level=high                              # CI adds --ignore flags; copy them from ci.yml
+bun scripts/crap-score.ts --threshold 30                  # Per-function complexity ceiling
 ```
 
-### Mutation testing (manual, ~45 min)
+What the gates do that their names don't tell you:
+
+- **Biome** runs a curated rule set (`recommended: false`) with the formatter on. `files.includes` in `biome.json` is an explicit list, not a glob: it covers `lib`, `server`, `policy`, `journal`, `manifest`, `supervisor`, the tests, `features/` and `scripts/`, and silently skips the other eleven root modules (`ccsc-6ph.3`).
+- **Typecheck** has the same shape: `tsconfig.json` `include` is an explicit list, so a root module is typechecked only if something on the list imports it (`ccsc-6ph.3`).
+- **Coverage floor** averages per-file percentages across production files; `features/` rows are excluded as test glue.
+- **Harness hash** pins the seven `features/*.feature` files, `features/jcs-vectors.json` and `.dependency-cruiser.js` by SHA-256 in `.harness-hash`. After a reviewed edit to any of them, re-pin with `bash scripts/harness-hash.sh --init` and commit both together.
+- **crap-score** has no headroom: the most complex function in `server.ts` sits at exactly 30. Adding a branch there fails CI, so extract a helper instead.
+
+`bash scripts/bias-count.sh <dir>` is a manual test-bias scan. It takes a directory and the tests live at the repo root, so copy them into a scratch directory first.
+
+### Mutation testing
+
+Stryker mutates `lib.ts`, `policy.ts`, `manifest.ts` and `journal.ts`. It runs in the `Mutation` workflow, weekly and on demand, and fails below an overall score of 80 (`thresholds.break` in `stryker.conf.mjs`):
 
 ```bash
-bunx stryker run                         # lib+policy+manifest+journal; see 000-docs/MUTATION_REPORT.md
+gh workflow run mutation.yml             # ~30 min on a GitHub runner
+bunx stryker run                         # Local: ~42 min, and has been OOM-killed on a small box
 ```
 
-### Dev mode (bypasses plugin allowlist)
+Record a new baseline in `000-docs/MUTATION_REPORT.md` whenever the scores move.
+
+### Dev mode (bypasses the plugin allowlist)
 
 ```bash
 claude --dangerously-load-development-channels server:slack
 ```
 
-### Local git hooks (husky — run before code reaches CI)
+### Local git hooks
 
-Husky owns `core.hooksPath`; hooks live in `.husky/` (not `.git/hooks/`). Both wrap a beads-integration block (`bd hooks run`, soft-fails on timeout/uninit) ahead of the quality gate:
+Husky owns `core.hooksPath`; hooks live in `.husky/`, not `.git/hooks/`. `bun install` does not install them — run `bun run hooks:install` once per clone. Each hook runs a beads block first (`bd hooks run`, which soft-fails on timeout or an uninitialised database) and then its gate:
 
-- `.husky/pre-commit` — runs `bunx lint-staged` → Biome `check --write` on staged `*.{ts,js,json}` only (fast, per-file).
-- `.husky/pre-push` — runs `bun run typecheck` (cross-file guarantee that lint-staged's per-file pass can't give).
+- `.husky/pre-commit` — `bunx lint-staged`: Biome `check --write` on staged `*.{ts,js,json}`.
+- `.husky/pre-push` — `bun run typecheck`, the cross-file guarantee the per-file pass can't give.
 
-`bun run prepare` (husky) installs them on `bun install`. Both are intentionally lighter than CI — the full nine-gate chain runs server-side on push.
+Both are deliberately lighter than CI.
 
-### CI workflows (`.github/workflows/`)
+## CI and merging
 
-- `ci.yml` — single job `Typecheck` that runs nine gates in order: typecheck → Biome lint → test → coverage floor → depcruise → gherkin-lint → harness-hash verify → bun audit → crap-score. Required by branch protection (`strict: true`).
-- `secrets-scan.yml` — gitleaks v8.30.1 against PR diff (or full history on push to main). `.gitleaks.toml` allowlists `.beads/` (bd memory) + GHSA-* advisory IDs; `.gitleaksignore` carries fingerprints for journal-redactor test fixtures.
-- `codeql.yml` — CodeQL security scan.
+Workflows in `.github/workflows/`:
+
+- `ci.yml` — one job, `Typecheck`, that runs the nine gates above in order. It is the only status check branch protection requires.
+- `secrets-scan.yml` — gitleaks v8.30.1 over the PR's commits, or the full ancestry on a push to `main`. `.gitleaks.toml` allowlists `.beads/` and `GHSA-*` advisory IDs; `.gitleaksignore` carries fingerprints for the journal-redactor test fixtures.
+- `codeql.yml` — CodeQL with the `security-extended` pack.
+- `mutation.yml` — the Stryker gate described above.
 - `scorecard.yml` — OpenSSF Scorecard.
-- `notify-marketplace.yml` — marketplace notification on release.
+- `notify-marketplace.yml` — on a push to `main` that touches non-doc paths, asks the plugin marketplace repo to re-sync.
 
-(Gemini PR review now runs via the GitHub App, not an in-repo workflow.)
+Greptile reviews PRs through its GitHub App, configured in `.greptile/`. Read its review. Its findings are advisory, and branch protection does not require its check.
 
-## Merging PRs
+`main` is protected with `Typecheck` required and `strict: true`, so a PR must be up to date with `main` before it merges. CodeQL and gitleaks report on every PR but branch protection does not require them (`ccsc-hxf` tracks reconciling `CONTRIBUTING.md` with that).
 
-Main is branch-protected: `Typecheck` is a required status check and `strict: true` (each PR must be up-to-date with main before merging). You have admin rights:
-
-```bash
-gh pr merge <N> --squash --admin --delete-branch
-```
-
-When merging multiple PRs in sequence, `strict: true` will re-demand Typecheck against the new main for every later PR in the queue. Temporarily drop strict, merge, restore:
+Merge through the maintainer's merge guard. It is stricter than branch protection: it refuses unless every check that reported on the exact head commit passed (`Typecheck`, CodeQL, gitleaks, and `Greptile Review` when Greptile reviews that push):
 
 ```bash
-echo '{"strict":false,"contexts":["Typecheck"]}' | gh api -X PATCH repos/jeremylongshore/claude-code-slack-channel/branches/main/protection/required_status_checks --input -
-# merge your PRs
-echo '{"strict":true, "contexts":["Typecheck"]}' | gh api -X PATCH repos/jeremylongshore/claude-code-slack-channel/branches/main/protection/required_status_checks --input -
+safe-merge jeremylongshore/claude-code-slack-channel <N> --squash   # --dry-run explains a refusal
 ```
 
-## Key Files
+Do not use `gh pr merge --admin`, and do not loosen branch protection to move a queue. When several PRs are queued, each later one needs `gh pr update-branch <N>` and a fresh `Typecheck` run after the one before it merges.
 
-### Production source
-- `server.ts` — MCP server runtime: bootstrap, Slack clients, tools, event handling
-- `lib.ts` — pure functions: gate logic, security guards, text chunking, session types
-- `policy.ts` — `PolicyRule` Zod schema, `evaluate()` decision procedure, `detectShadowing` linter, `checkMonotonicity`
-- `journal.ts` — hash-chained audit log: `JournalWriter`, `verifyJournal`, `EventKind`, redactor
-- `supervisor.ts` — `SessionSupervisor`: activate/deactivate/quiesce, idle reaper, quarantine tracking
-- `manifest.ts` — bot-manifest protocol (Epic 31): schema, `assertPublishAllowed`, `validateManifestSubset`
+## Architecture
 
-### Tests & acceptance contracts
-- `server.test.ts` — primary test suite covering security-critical functions (uses `bun:test`). `bun test` reports **~1,251 tests** across the four test files (`server.test.ts` + `features/gate-properties.test.ts` + `features/jcs-interop.test.ts` + `features/runner.test.ts`), where `features/runner.test.ts` runs the 61 Gherkin scenarios through a hand-rolled runner. (A raw `grep -cE "^\s*(it|test)\(" server.test.ts features/*.test.ts` undercounts at ~1,120 — it misses `test.each` expansions and the Gherkin scenarios.) A moving snapshot — exact count drifts with every feature commit; the soft floor lives in coverage, not test count. Run a subset with `bun test --test-name-pattern "<pattern>"`.
-- `features/*.feature` — Wall 1 acceptance contracts (engineer-owned, pinned by `.harness-hash`); seven primitives: `inbound_gate`, `file_exfiltration_guard`, `outbound_reply_filter`, `policy_evaluation`, `audit_chain_verifier`, `admin_commands`, `tier-shadow`
-- `features/runner.ts` + `features/runner.test.ts` + `features/steps/*.ts` — hand-rolled Gherkin runner executing all 61 scenarios against the real primitives
-- `features/gate-properties.test.ts` — fast-check property-based tests for `gate()`; `features/jcs-interop.test.ts` — RFC 8785 JCS canonicalization interop for audit signing
+Bun and TypeScript in strict mode, no framework. Seventeen production modules sit flat at the repo root; `wc -l *.ts` shows current sizes. The runtime dependencies are `@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod` and `tsx`.
 
-### Config
-- `biome.json` — Biome lint config (curated rule set, formatter off, `recommended: false`)
-- `.dependency-cruiser.js` — architecture rules, enforces 31-A.4 manifest-isolation invariant
-- `stryker.conf.mjs` — mutation-testing config; mutates `lib.ts` + `policy.ts` + `manifest.ts` + `journal.ts`
-- `.harness-hash` — SHA-256 manifest pinning `.feature` files + `.dependency-cruiser.js`
-- `bunfig.toml` — bun runtime config (carries `[install.security]` placeholder for future scanner)
-- `tsconfig.json` — TS strict, includes all production sources + `features/**/*.ts`
+The load-bearing core:
 
-### Scripts
-- `scripts/coverage-floor.sh` — parses `bun test --coverage` output, enforces 95% floor
-- `scripts/crap-score.ts` — TS-aware AST walker for cyclomatic complexity (Wall 5)
-- `scripts/gherkin-lint.sh` — Wall 1 Gherkin style check (mirrored from `/audit-tests` skill)
-- `scripts/harness-hash.sh` — tamper-detect pinned artifacts (mirrored from skill)
-- `scripts/bias-count.sh` — test-bias pattern scanner (mirrored from skill with pipefail fix)
-- `scripts/policy-validate.ts` — CLI wrapper around `parsePolicyRules` + `detectShadowing` + `detectBroadAutoApprove` used by `/slack-channel:policy`
-- `scripts/audit-key.ts` — production runner for the audit-key CLI (`audit-key-cli.ts`): `init` / `rotate` / `help` for the Ed25519 journal-signing keypair (journal v2)
+| File | Purpose |
+|---|---|
+| `server.ts` | Stateful runtime: Slack client bootstrap, token loading, MCP server and tool registration, event handlers, file I/O |
+| `lib.ts` | Pure functions: `gate()`, `assertSendable()`, `assertOutboundAllowed()`, session types, audit-receipt and idempotent-send helpers |
+| `supervisor.ts` | `SessionSupervisor`: activate / deactivate / quiesce, idle reaper, quarantine (Epic 32), outbox drain (`drainOutbox`, ccsc-o7x) |
+| `journal.ts` | Hash-chained audit log: `JournalWriter`, `verifyJournal`, `EventKind`, redactor (Epic 30-A) |
+| `policy.ts` | Declarative policy engine: `PolicyRule` schema, `evaluate()`, `detectShadowing`, `checkMonotonicity` (Epic 29) |
+| `manifest.ts` | Bot-manifest protocol: schema, publish-side validation, subset check (Epic 31) |
 
-### Skills & docs
-- `skills/configure/SKILL.md` — `/slack-channel:configure` token setup skill
-- `skills/access/SKILL.md` — `/slack-channel:access` pairing/allowlist management skill
-- `skills/policy/SKILL.md` — `/slack-channel:policy` policy-rule authoring skill (validates via `scripts/policy-validate.ts`)
-- `skills/install/SKILL.md` — `/slack-channel:install` multi-mode install skill (plugin / dev / Docker)
-- `ACCESS.md` — access control schema documentation
-- `CHANGELOG.md` — Keep a Changelog format; every user-visible change lands with a PR entry
+Supporting modules (each file header carries its `ccsc-*` bead tag):
 
-## Design Docs (load-bearing contracts)
+| File(s) | Purpose |
+|---|---|
+| `crypto.ts` · `audit-key-loader.ts` · `audit-key-cli.ts` | Ed25519 audit-event signing over RFC 8785 JCS, plus keypair load and CLI (journal v2). `scripts/audit-key.ts` is the production runner: `init` / `rotate` / `help`. |
+| `admin.ts` · `mute-store.ts` · `nonce-hitl.ts` | Operator admin command dispatcher, peer-bot mute store, HMAC-nonce cross-channel human approval |
+| `policy-dispatch.ts` | Side-effect-free dispatcher that routes a gated call through `evaluate()` to allow / deny / require |
+| `peer-bot-rate-limit.ts` | Per-(channel, bot_id) sliding-window limit that breaks A→B→A runaway loops |
+| `stream-reply.ts` | Progressive Slack reply via `chat.update` |
+| `acp-adapter.ts` | Agent Client Protocol (ACP) stdio boundary adapter — the only place ACP vocabulary appears |
+| `slack-delivery.ts` | Slack `WebClient` adapter for the crash-safe reply-delivery outbox (ccsc-o7x): `findDelivered` / `post`, with the idempotency key stamped into message metadata. The idempotent-send logic itself is in `lib.ts` (`makeIdempotentSend`, `deliveryIdempotencyKey`). |
 
-The design-in-public commitment: the doc ships before the code, and the doc is the source of truth for security-boundary decisions. Read the matching doc before touching its subsystem — a PR that contradicts a frozen doc is a revert, not a merge.
+Rules that shape where code goes:
 
-### Design (contracts — read before touching the subsystem)
+- **Pure logic goes in `lib.ts` or a sibling module; `server.ts` is for wiring.** `lib.ts` is side-effect-free and takes its dependencies as parameters. Importing `server.ts` triggers module-load side effects, which is why adapters such as `slack-delivery.ts` and `acp-adapter.ts` are siblings: they can be unit-tested against fakes.
+- **Advertisements are not grants (31-A.4).** `policy.ts` and `admin.ts` must never import `manifest.ts`. The manifest module only advertises; the policy engine is authoritative. `server.ts` does import `manifest.ts`, to wire the `publish_manifest` tool, and that is allowed.
+- **The journal is the system of record.** `journal.ts` must never import `policy.ts`. The reverse is allowed: policy uses the journal's canonicaliser to compute its digest.
+
+`.dependency-cruiser.js` enforces all three import bans (`no-policy-imports-manifest`, `no-admin-imports-manifest`, `no-journal-imports-policy`). The policy → manifest ban also has a regex import test in `server.test.ts`.
+
+The MCP tools `server.ts` registers are `reply`, `react`, `edit_message`, `fetch_messages`, `download_attachment`, `list_sessions`, `read_peer_manifests` and `publish_manifest`. `.mcp.json` launches the server through the plugin-local `node_modules/.bin/tsx`, so a copied plugin with no installed dependencies fails at spawn (`ccsc-udf`).
+
+## Tests
+
+All tests use `bun:test`. Take the count from `bun test`'s own summary line; it moves with every feature commit, and the real floor is coverage.
+
+- `server.test.ts` — the primary suite, covering every security-critical function.
+- `validation-migration.test.ts` — parity checks for the Zod major upgrade (ADR-005).
+- `features/*.feature` — Wall 1 acceptance contracts, engineer-owned and pinned by `.harness-hash`: 61 scenarios across seven primitives (`inbound_gate`, `file_exfiltration_guard`, `outbound_reply_filter`, `policy_evaluation`, `audit_chain_verifier`, `admin_commands`, `tier-shadow`). AI tooling may add step definitions and glue but must not edit the scenarios.
+- `features/runner.ts` + `features/runner.test.ts` + `features/steps/*.ts` — a hand-rolled Gherkin runner that executes those scenarios against the real primitives.
+- `features/gate-properties.test.ts` — fast-check property tests for `gate()`.
+- `features/jcs-interop.test.ts` — RFC 8785 JCS canonicalisation interop for audit signing, driven by the pinned `features/jcs-vectors.json`.
+
+## Design docs (load-bearing contracts)
+
+The design-in-public commitment: the doc ships before the code, and the doc is the source of truth for security-boundary decisions. Read the matching doc before touching its subsystem — a PR that contradicts a frozen doc is a revert, not a merge. `000-docs/000-INDEX.md` lists everything.
+
+Contracts:
+
 - `ARCHITECTURE.md` — top-level component diagram, four-principal model.
-- `000-docs/THREAT-MODEL.md` — trust boundaries, attack surface per primitive, T1–T10 threats, invariants.
-- `000-docs/session-state-machine.md` — `SessionKey`, supervisor contract, lifecycle (Epic 32-A/B).
+- `000-docs/THREAT-MODEL.md` — trust boundaries, attack surface per primitive, threats T1–T12, invariants.
+- `000-docs/session-state-machine.md` — `SessionKey`, supervisor contract, lifecycle, state-directory layout (Epic 32-A/B).
 - `000-docs/policy-evaluation-flow.md` — `evaluate()` decision procedure, shadow linter, monotonicity (Epic 29-A/B).
-- `000-docs/audit-journal-architecture.md` — hash-chain, redaction, verify command (Epic 30-A/B).
-- `000-docs/bot-manifest-protocol.md` — manifest schema, "advertisements are not grants" invariant (Epic 31-A/B).
+- `000-docs/audit-journal-architecture.md` — hash chain, redaction, verify command (Epic 30-A/B).
+- `000-docs/bot-manifest-protocol.md` — manifest schema, "advertisements are not grants" (Epic 31-A/B).
+- `000-docs/key-management.md` — Ed25519 audit-key lifecycle.
+- `000-docs/multi-agent-channels.md` — the cross-bot recipe (`allowBotIds`, mutes).
+- `000-docs/ADR-001` … `ADR-005` — recorded decisions. Read the relevant one before reopening a settled call.
 
-### Audit + quality-gate reports (snapshots — diff against on next audit)
+Audit and quality-gate reports (snapshots; diff against them on the next audit):
+
 - `000-docs/TEST_AUDIT.md` — Seven Walls scorecard, suite metrics, bias audit (produced by `/audit-tests`).
-- `000-docs/QUALITY_GATES.md` — Step 5.5 gate-sweep matrix: one row per quality-gate category, current state, CI wiring.
-- `000-docs/MUTATION_REPORT.md` — Stryker baselines per file. Current: `journal.ts` 85.26% / `lib.ts` 85.01% / `manifest.ts` 92.02% / `policy.ts` 89.78% / All 86.72% (post-`ccsc-2et`, CI run 26730834576).
-- `000-docs/AUTO_REMEDIATION_REPORT.md` — Step 8 gap analysis (no-op on this suite; rubric-driven remediation would add nothing today).
+- `000-docs/QUALITY_GATES.md` — one row per quality-gate category, current state, CI wiring.
+- `000-docs/MUTATION_REPORT.md` — Stryker baselines per file.
+- `000-docs/AUTO_REMEDIATION_REPORT.md` — gap analysis from the last audit.
 
 When a design doc and code disagree, the code is wrong. When an audit report and current state disagree, the code is right and the report is stale — file a bd for the refresh.
 
@@ -187,11 +183,11 @@ When a design doc and code disagree, the code is wrong. When an audit report and
 
 This is a prompt injection vector. Five defense layers:
 
-1. **Inbound gate** (`gate()`) — drops ungated messages before MCP notification. Bot messages dropped by default; per-channel `allowBotIds` opts specific peer bots in. Self-echo detection matches on `bot_id` / `bot_profile.app_id` / `user === botUserId` to cover payload variants. `PERMISSION_REPLY_RE` is checked at the gate so peer bots cannot inject permission-reply text.
-2. **Outbound gate** (`assertOutboundAllowed()`) — replies only to delivered channels
-3. **File exfiltration guard** (`assertSendable()`) — blocks sending state dir files (`.env`, `access.json`, `sessions/`, `audit.log`). State-dir layout and per-thread session files are specified in [`000-docs/session-state-machine.md`](000-docs/session-state-machine.md) (Epic 32-A).
-4. **System prompt hardening** — instructions tell Claude to refuse pairing/access from messages. Peer-bot messages are flagged as carrying the same prompt-injection risk as human messages.
-5. **Token security** — `.env` chmod 0o600, atomic writes, never logged
+1. **Inbound gate** (`gate()`) — drops ungated messages before MCP notification. Bot messages are dropped by default; per-channel `allowBotIds` opts specific peer bots in. Self-echo detection matches on `bot_id` / `bot_profile.app_id` / `user === botUserId` to cover payload variants. `PERMISSION_REPLY_RE` is checked at the gate so peer bots cannot inject permission-reply text.
+2. **Outbound gate** (`assertOutboundAllowed()`) — replies only to delivered channels.
+3. **File exfiltration guard** (`assertSendable()`) — blocks sending state-directory files (`.env`, `access.json`, `sessions/`, `audit.log`).
+4. **System prompt hardening** — instructions tell Claude to refuse pairing and access changes requested from messages. Peer-bot messages are flagged as carrying the same prompt-injection risk as human messages.
+5. **Token security** — `.env` is chmod `0o600`, written atomically, never logged.
 
 Any change to `gate()`, `assertSendable()`, or `assertOutboundAllowed()` is security-critical.
 
@@ -201,9 +197,9 @@ Two distinct surfaces, often confused:
 
 - **Authoritative log** (Epic 30-A) — `~/.claude/channels/slack/audit.log`. Hash-chained, Ed25519-signed, redacted per fixed rules. Every tool-call decision (`policy.allow` / `policy.deny` / `policy.require` / `policy.approved`) is written here regardless of any Slack state. Verify with `bun server.ts --verify-audit-log <path>`. This is the record.
 
-- **Projection** (Epic 30-B) — best-effort Slack-thread mirror of selected journal events. Controlled per-channel via `ChannelPolicy.audit` (`'off'` | `'compact'` | `'full'`). Posts receipts into the originating thread so operators can see what Claude is doing without leaving Slack. **Not** authoritative: Slack API errors, rate limits, missing messages, or lost events in the stream all mean a projected event may never appear. Operators who need ground truth read the local log.
+- **Projection** (Epic 30-B) — a best-effort Slack-thread mirror of selected journal events, controlled per channel via `ChannelPolicy.audit` (`'off'` | `'compact'` | `'full'`). It posts receipts into the originating thread so operators can see what Claude is doing without leaving Slack. It is **not** authoritative: Slack API errors, rate limits, missing messages or lost events all mean a projected event may never appear.
 
-Invariants (enforced in code; see [`000-docs/audit-journal-architecture.md`](000-docs/audit-journal-architecture.md) for the design rationale):
+Invariants (enforced in code; rationale in [`000-docs/audit-journal-architecture.md`](000-docs/audit-journal-architecture.md)):
 
 1. The projection may never block tool execution. A failed `chat.postMessage` is logged to stderr and swallowed.
 2. The projection may never write to the authoritative log. One-way flow: journal → projection.
@@ -215,23 +211,25 @@ When investigating an incident, start with the authoritative log. Use the projec
 ## State
 
 All state lives in `~/.claude/channels/slack/` (files `0o600`, directories `0o700`, single-writer):
+
 - `.env` — tokens
 - `access.json` — allowlist + pairing codes (atomic writes)
 - `inbox/` — downloaded attachments
 - `sessions/<channel>/<thread>.json` — per-thread conversation state
-- `audit.log` — hash-chained authoritative journal (Epic 30-A)
+- `audit.log` — the authoritative journal
 
-Layout spec + lifecycle state machine + supervisor contract: [`000-docs/session-state-machine.md`](000-docs/session-state-machine.md). Operator-facing docs: [`ACCESS.md`](ACCESS.md#state-directory-layout).
+Layout spec, lifecycle state machine and supervisor contract: [`000-docs/session-state-machine.md`](000-docs/session-state-machine.md). Operator-facing docs: [`ACCESS.md`](ACCESS.md#state-directory-layout).
 
 ## Conventions
 
-- Matches `anthropics/claude-plugins-official` patterns (file structure, naming, skills).
-- Bun primary runtime; Node.js/Docker as alternatives.
+- Matches `anthropics/claude-plugins-official` patterns (file structure, naming, skills). The four skills under `skills/` are `configure`, `access`, `policy` (validates through `scripts/policy-validate.ts`) and `install`.
+- Bun is the runtime for development, tests and CI. Node.js (through `tsx`) and Docker are supported ways to run the server.
 - Epic / sub-epic titles read like English sentences, not code. Leaf bead titles can stay technical. `ccsc-v1b: Build the policy engine's core logic` ✓, not `29-A.Eval: evaluate() + load-time safety` ✗.
 - Issues → 2–5 themed epics (A/B split + sub-epics when >5 children). Don't ship one flat epic with 10 children.
-- Branch naming: `feat/<description>-bz-<bead-id>` (multiple beads: chain `-bz-<bead>` per bead, e.g. `feat/security-scanners-bz-bsz-bz-8g6`). Docs-only: `docs/<description>`. Bug fixes: `fix/<description>-bz-<bead-id>`.
-- Client floor: Channels require Claude Code v2.1.80+ with `claude.ai` login (Research Preview constraint — see README).
-- `deliverables/` (top-level, tracked) holds **draft content, not code** — competitive one-pagers, social/blog drafts, and the standalone HTML infographic under `deliverables/claude-for-slack-compare/`. It's outside the runtime, the tests, and the CI gates; ignore it for codebase work (it's not architecture or spec).
+- Branch naming: `feat/<description>-bz-<bead-id>`, `fix/<description>-bz-<bead-id>`, `docs/<description>-bz-<bead-id>`. For several beads, chain a `-bz-<bead>` per bead (`feat/security-scanners-bz-bsz-bz-8g6`).
+- Every user-visible change lands with a `CHANGELOG.md` entry (Keep a Changelog format).
+- Client requirements: a current Claude Code build with Channels support, signed in with a `claude.ai` account or an Anthropic Console API key (see README). `2.1.80` was the original research-preview floor, not the current boundary.
+- `deliverables/` (top-level, tracked) holds **draft content, not code** — competitive one-pagers, social and blog drafts, and the standalone HTML infographic under `deliverables/claude-for-slack-compare/`. It is outside the runtime, the tests and the CI gates; ignore it for codebase work. `docs/` is the GitHub Pages site.
 
 ## Issue tracking (bd) — readable-trail rule
 
@@ -303,11 +301,10 @@ bd close <id>         # Complete work
 4. **PUSH TO REMOTE** - This is MANDATORY:
    ```bash
    git pull --rebase
-   bd backup export-git   # pushes a snapshot to origin/beads-backup for cross-machine recovery
+   bd dolt push           # beads history → Dolt remote `origin` (refs/dolt/data on GitHub)
    git push
    git status  # MUST show "up to date with origin"
    ```
-   (`bd dolt push` is only for projects with a Dolt remote configured via `bd dolt remote add`; this repo uses the git-branch backup path instead.)
 5. **Clean up** - Clear stashes, prune remote branches
 6. **Verify** - All changes committed AND pushed
 7. **Hand off** - Provide context for next session
@@ -319,21 +316,18 @@ bd close <id>         # Complete work
 - If push fails, resolve and retry until it succeeds
 <!-- END BEADS INTEGRATION -->
 
-## Testing baseline (2026-05-01 — Intent Solutions Testing SOP)
+## Audit harness (Intent Solutions Testing SOP)
 
-This repo participates in the **Intent Solutions Testing SOP** per `~/.claude/CLAUDE.md` § "Intent Solutions Testing SOP" and the VPS-as-the-home program (`OPS-5nm`, Priority 6).
-
-**Installed**: `@intentsolutions/audit-harness v0.1.0` vendored at `.audit-harness/` with wrapper at `scripts/audit-harness`. Hash-pinning + escape-scan ride along the in-repo install — never reference `~/.claude/` paths from hooks or CI.
-
-**Commands**:
+`intent-audit-harness` v1.4.0 is vendored at `.audit-harness/` (source and install date in `.audit-harness/PROVENANCE`) with a wrapper at `scripts/audit-harness`. Hooks and CI must call the in-repo copy, never a path under `~/.claude/`.
 
 ```bash
-scripts/audit-harness verify          # exit 2 = HARNESS_TAMPERED
-scripts/audit-harness init            # initialize / re-init hash manifest
-scripts/audit-harness list            # show pinned files
+scripts/audit-harness list                   # show pinned files
 scripts/audit-harness escape-scan --staged   # scan a diff for escape attempts
+scripts/audit-harness verify                 # see the caveat below
 ```
 
-**Next step**: run `/audit-tests` to produce `TEST_AUDIT.md` and (if gaps) hand off to `/implement-tests`. See `000-docs/audit-harness-test-baseline-2026-05-01.md` for the per-repo baseline filed during P6.
+**Caveat (`ccsc-6ph.2`):** `scripts/audit-harness verify` exits 2 (`HARNESS_TAMPERED`) on a clean checkout. Nothing has been tampered with: v1.4.0 expects the workflows and `package.json` to be pinned as well, and `.harness-hash` does not pin them. The gate CI trusts is `bash scripts/harness-hash.sh --verify`. Until that bead settles the pin set, re-pin with `bash scripts/harness-hash.sh --init`, not `scripts/audit-harness init`.
 
-**Upgrade**: `AUDIT_HARNESS_VERSION=vX.Y.Z curl -sSL https://raw.githubusercontent.com/jeremylongshore/audit-harness/main/install.sh | bash`. Or run `/sync-testing-harness` from any session.
+`/audit-tests` produces `000-docs/TEST_AUDIT.md` and hands gaps to `/implement-tests`; re-run it to refresh the snapshot. The original per-repo baseline is `000-docs/audit-harness-test-baseline-2026-05-01.md`.
+
+Upgrade: `AUDIT_HARNESS_VERSION=vX.Y.Z curl -sSL https://raw.githubusercontent.com/jeremylongshore/intent-audit-harness/main/install.sh | bash`.
