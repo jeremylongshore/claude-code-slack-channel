@@ -292,7 +292,7 @@ Security-critical code earns a hard gate. `ci.yml` runs nine checks in sequence 
 | coverage floor | **≥ 95%** line + function (`scripts/coverage-floor.sh`) |
 | dependency-cruiser | architecture invariants (e.g. `policy.ts` may never import `manifest.ts`) |
 | Gherkin lint | acceptance-feature style, `--strict` |
-| harness-hash verify | SHA-256 tamper check on pinned `.feature` + arch-rule files |
+| harness-hash verify | SHA-256 tamper check on pinned `.feature`, arch-rule, mutation-config, `package.json` and workflow files |
 | `bun audit` | dependency CVEs at `--audit-level=high` |
 | crap-score | cyclomatic-complexity ceiling (30) |
 

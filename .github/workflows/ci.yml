@@ -59,9 +59,13 @@ jobs:
         run: bash scripts/gherkin-lint.sh --path features/ --strict
 
       - name: Harness-hash verify (tamper check)
-        # Pins features/*.feature and .dependency-cruiser.js by SHA-256. Any
-        # byte edit to a pinned file without re-running --init fails here.
-        run: bash scripts/harness-hash.sh --verify
+        # The vendored audit harness compares .harness-hash against the
+        # SHA-256 of every pinned file: the acceptance scenarios and JCS
+        # vectors, .dependency-cruiser.js, stryker.conf.mjs, package.json and
+        # every workflow, this one included. A byte edit to any of them
+        # without `scripts/audit-harness init` in the same change fails here,
+        # so a gate cannot be weakened as a side effect of an ordinary edit.
+        run: bash scripts/audit-harness verify
 
       - name: Dependency vulnerability audit (bun audit)
         # Native bun gate against the GitHub Advisory Database. Fails on any

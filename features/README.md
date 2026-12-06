@@ -24,12 +24,12 @@ Per the `/audit-tests` skill's Wall 1 rule, these scenarios are
 engineer-owned. AI tooling may add step definitions, wire runners, or
 refactor adjacent glue code. AI tooling **must not** edit the scenarios
 themselves — a byte-level change to any `.feature` file will fail
-`harness-hash.sh --verify` and `escape-scan.sh` will refuse the diff.
+`scripts/audit-harness verify` and `escape-scan.sh` will refuse the diff.
 
 To update a scenario:
 
 1. An engineer edits the `.feature` file.
-2. An engineer runs `bash scripts/harness-hash.sh --init` to regenerate
+2. An engineer runs `scripts/audit-harness init` to regenerate
    the manifest.
 3. The updated `.feature` file and the new `.harness-hash` land in the
    same commit.
@@ -69,11 +69,11 @@ bash scripts/gherkin-lint.sh --path features/ --strict
 ## Pinning (tamper guard)
 
 The manifest at `.harness-hash` pins every `.feature` file here, plus
-`features/jcs-vectors.json` and `.dependency-cruiser.js`. The tamper
-guard runs in CI:
+`features/jcs-vectors.json`, `.dependency-cruiser.js`, `stryker.conf.mjs`,
+`package.json` and the CI workflows. The tamper guard runs in CI:
 
 ```bash
-bash scripts/harness-hash.sh --verify
+bash scripts/audit-harness verify
 ```
 
 If the verifier reports `HARNESS_TAMPERED`, the PR is refused until
