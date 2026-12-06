@@ -12,15 +12,5 @@
     "noEmit": true,
     "types": ["bun-types"]
   },
-  "include": [
-    "server.ts",
-    "lib.ts",
-    "server.test.ts",
-    "policy.ts",
-    "journal.ts",
-    "supervisor.ts",
-    "features/**/*.ts",
-    "slack-runtime.test.ts",
-    "slack-runtime-build.test.ts"
-  ]
+  "include": ["*.ts", "features/**/*.ts", "scripts/**/*.ts"]
 }

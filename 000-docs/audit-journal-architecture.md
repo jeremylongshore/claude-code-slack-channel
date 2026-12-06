@@ -125,7 +125,7 @@ vectors + 5 throws-vectors, every entry annotated with the RFC 8785
 section it exercises. The file is hash-pinned in `.harness-hash` — silent
 edits would let an "innocent" refactor of `canonicalJson()` change the
 canonical form without breaking the spec gate. Re-pinning requires
-`bash scripts/harness-hash.sh --init` (engineer-mediated, not automated).
+`scripts/audit-harness init` (engineer-mediated, not automated).
 
 **Vector provenance**: RFC 8785 itself (the Appendix B test data referenced
 inline in each vector's `origin` field) plus one synthetic vector that

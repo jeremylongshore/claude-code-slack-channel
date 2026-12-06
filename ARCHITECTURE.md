@@ -260,8 +260,10 @@ New components never widen the trust boundary; they layer inside it.
    `(channel, thread_ts)`, then emits an MCP notification to the Claude process.
 4. Claude composes a tool call (e.g., `reply`, `upload_file`, or a file edit).
 5. The **policy evaluator** inspects the call against authored rules and the
-   current session state, returning `allow` / `deny` / `require_approval`.
-6. On `require_approval`, the outbound gate asks the human approver in Slack
+   current session state, returning a decision of kind `allow`, `deny` or
+   `require` (`require` is what a rule with the `require_approval` effect
+   produces).
+6. On `require`, the outbound gate asks the human approver in Slack
    and blocks until a reply arrives; on `deny`, the evaluator rejects.
 7. The **outbound gate** + **file-exfil guard** validate the response channel
    and any file attachments.
