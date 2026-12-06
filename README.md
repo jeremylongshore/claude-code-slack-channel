@@ -296,7 +296,7 @@ Security-critical code earns a hard gate. `ci.yml` runs nine checks in sequence 
 | `bun audit` | dependency CVEs at `--audit-level=high` |
 | crap-score | cyclomatic-complexity ceiling (30) |
 
-Out of band: **CodeQL**, **gitleaks** secret scanning, **OpenSSF Scorecard**, and weekly **Stryker mutation testing** (the `Mutation` workflow, baselines in [`000-docs/MUTATION_REPORT.md`](000-docs/MUTATION_REPORT.md)). The seven Wall-1 acceptance primitives (61 scenarios across 7 `.feature` files) live in [`features/*.feature`](features/) and run against the real code via a hand-rolled Gherkin runner.
+Two more checks run on every pull request and are required to merge alongside that job: **CodeQL** and **gitleaks** secret scanning. On a schedule, not as merge requirements: **OpenSSF Scorecard** and weekly **Stryker mutation testing** (the `Mutation` workflow, baselines in [`000-docs/MUTATION_REPORT.md`](000-docs/MUTATION_REPORT.md)). The seven Wall-1 acceptance primitives (61 scenarios across 7 `.feature` files) live in [`features/*.feature`](features/) and run against the real code via a hand-rolled Gherkin runner.
 
 ```bash
 bun test                  # full suite

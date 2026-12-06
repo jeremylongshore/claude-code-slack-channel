@@ -88,10 +88,15 @@ claude --dangerously-load-development-channels server:slack
 - **Greptile auto-reviews PRs** via its GitHub App (configured in
   `.greptile/`). Round-1 findings are usually legitimate — address them
   in fix-up commits, NOT by force-push. The review is advisory.
-- **Required CI**: `Typecheck` (the 9-gate sweep), `gitleaks`, `CodeQL`,
-  `Scorecard`. All must be green before merge.
-- **Branch protection**: `Typecheck` is the required status check with
-  `strict: true` (PR must be up-to-date with `main`).
+- **Required CI**: three checks must pass before a PR can merge, and
+  branch protection on `main` enforces all three: `Typecheck` (the
+  nine-gate sweep), `gitleaks` (secret scan) and
+  `Analyze (javascript-typescript) (javascript-typescript)` (CodeQL).
+- **Branch protection** also sets `strict: true`: a PR must be up to date
+  with `main`, and the three checks must pass on that up-to-date commit.
+- **Not merge requirements**: OpenSSF Scorecard runs weekly and on pushes
+  to `main`, and Stryker mutation testing runs weekly. Neither reports on
+  pull requests.
 
 ## Quality gates (run before pushing)
 

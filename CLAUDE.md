@@ -87,24 +87,24 @@ Both are deliberately lighter than CI.
 
 Workflows in `.github/workflows/`:
 
-- `ci.yml` — one job, `Typecheck`, that runs the nine gates above in order. It is the only status check branch protection requires.
-- `secrets-scan.yml` — gitleaks v8.30.1 over the PR's commits, or the full ancestry on a push to `main`. `.gitleaks.toml` allowlists `.beads/` and `GHSA-*` advisory IDs; `.gitleaksignore` carries fingerprints for the journal-redactor test fixtures.
-- `codeql.yml` — CodeQL with the `security-extended` pack.
+- `ci.yml` — one job, `Typecheck`, that runs the nine gates above in order. Required by branch protection.
+- `secrets-scan.yml` — job `gitleaks`: gitleaks v8.30.1 over the PR's commits, or the full ancestry on a push to `main`. Required by branch protection. `.gitleaks.toml` allowlists `.beads/` and `GHSA-*` advisory IDs; `.gitleaksignore` carries fingerprints for the journal-redactor test fixtures.
+- `codeql.yml` — CodeQL with the `security-extended` pack. Its job reports as `Analyze (javascript-typescript) (javascript-typescript)`, which branch protection requires. The name comes from the job name plus its language matrix, so changing either renames the check: update branch protection in the same change, or every PR waits on a check that never reports.
 - `mutation.yml` — the Stryker gate described above.
-- `scorecard.yml` — OpenSSF Scorecard.
+- `scorecard.yml` — OpenSSF Scorecard, weekly and on pushes to `main`. It does not report on pull requests and is not a merge requirement.
 - `notify-marketplace.yml` — on a push to `main` that touches non-doc paths, asks the plugin marketplace repo to re-sync.
 
 Greptile reviews PRs through its GitHub App, configured in `.greptile/`. Read its review. Its findings are advisory, and branch protection does not require its check.
 
-`main` is protected with `Typecheck` required and `strict: true`, so a PR must be up to date with `main` before it merges. CodeQL and gitleaks report on every PR but branch protection does not require them (`ccsc-hxf` tracks reconciling `CONTRIBUTING.md` with that).
+`main` is protected with three required checks (`Typecheck`, `gitleaks` and the CodeQL `Analyze` job) and `strict: true`, so a PR must be up to date with `main` and green on all three before it merges. To see the live setting: `gh api repos/jeremylongshore/claude-code-slack-channel/branches/main/protection --jq .required_status_checks.contexts`.
 
-Merge through the maintainer's merge guard. It is stricter than branch protection: it refuses unless every check that reported on the exact head commit passed (`Typecheck`, CodeQL, gitleaks, and `Greptile Review` when Greptile reviews that push):
+Merge through the maintainer's merge guard. It is stricter than branch protection: it refuses unless every check that reported on the exact head commit passed (the three required checks, the `CodeQL` results check, and `Greptile Review` when Greptile reviews that push):
 
 ```bash
 safe-merge jeremylongshore/claude-code-slack-channel <N> --squash   # --dry-run explains a refusal
 ```
 
-Do not use `gh pr merge --admin`, and do not loosen branch protection to move a queue. When several PRs are queued, each later one needs `gh pr update-branch <N>` and a fresh `Typecheck` run after the one before it merges.
+Do not use `gh pr merge --admin`, and do not loosen branch protection to move a queue. When several PRs are queued, each later one needs `gh pr update-branch <N>` and a fresh run of the required checks after the one before it merges.
 
 ## Architecture
 

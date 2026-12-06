@@ -170,8 +170,11 @@ The CI workflow `ci.yml` runs nine gates in this order: typecheck → Biome lint
 - **One PR per logical unit.** Don't bundle unrelated changes.
 - **Address AI review feedback with fix-up commits.** Never force-push to
   "clean up" a PR — round-trip diffs are part of the audit trail.
-- **Required CI**: `Typecheck` is the required status check on branch
-  protection. Don't merge with anything red.
+- **Required CI**: branch protection on `main` requires three checks,
+  `Typecheck`, `gitleaks` and
+  `Analyze (javascript-typescript) (javascript-typescript)` (CodeQL), with
+  `strict: true`. OpenSSF Scorecard and Stryker mutation testing run on a
+  schedule and are not merge requirements. Don't merge with anything red.
 - **`bd close <id> -r "<evidence>"`** when work ships. Evidence = PR number,
   commit SHA, and what was verified (tests, lint, CI).
 
