@@ -42,7 +42,7 @@ bun test
 bash scripts/coverage-floor.sh 95                         # 95% line + function floor
 bunx depcruise --config .dependency-cruiser.js .          # Architecture rules
 bash scripts/gherkin-lint.sh --path features/ --strict
-bash scripts/harness-hash.sh --verify                     # Tamper check for pinned artifacts
+bash scripts/audit-harness verify                         # Tamper check for pinned artifacts
 bun audit --audit-level=high                              # No ignores; fix an advisory with a bump or an override
 bun scripts/crap-score.ts --threshold 30                  # Per-function complexity ceiling
 ```
@@ -52,7 +52,7 @@ What the gates do that their names don't tell you:
 - **Biome** runs a curated rule set (`recommended: false`) with the formatter on, so a formatting diff fails the gate. It covers every root `*.ts` module plus `features/` and `scripts/`.
 - **Typecheck** covers the same set: every root `*.ts`, `features/` and `scripts/`.
 - **Coverage floor** averages per-file percentages across production files; `features/` rows are excluded as test glue.
-- **Harness hash** pins the seven `features/*.feature` files, `features/jcs-vectors.json` and `.dependency-cruiser.js` by SHA-256 in `.harness-hash`. After a reviewed edit to any of them, re-pin with `bash scripts/harness-hash.sh --init` and commit both together.
+- **Harness hash** pins seventeen files by SHA-256 in `.harness-hash`: the seven `features/*.feature` files, `features/jcs-vectors.json`, `.dependency-cruiser.js`, `stryker.conf.mjs`, `package.json` and the six workflows. The last two groups are pinned so a CI step or a script cannot be weakened quietly. After a reviewed edit to any pinned file, run `scripts/audit-harness init` and commit the new `.harness-hash` in the same commit; otherwise the gate fails with `HARNESS_TAMPERED`. That includes dependency bumps and Dependabot PRs, which need a re-pin commit pushed to them. `scripts/audit-harness list` shows the pinned set; `.harness-hash-extra-patterns` adds to the harness defaults.
 - **crap-score** has no headroom: the most complex function in `server.ts` sits at exactly 30. Adding a branch there fails CI, so extract a helper instead.
 
 `bash scripts/bias-count.sh <dir>` is a manual test-bias scan. It takes a directory and the tests live at the repo root, so copy them into a scratch directory first.
@@ -323,10 +323,11 @@ bd close <id>         # Complete work
 ```bash
 scripts/audit-harness list                   # show pinned files
 scripts/audit-harness escape-scan --staged   # scan a diff for escape attempts
-scripts/audit-harness verify                 # see the caveat below
+scripts/audit-harness verify                 # the tamper check CI runs
+scripts/audit-harness init                   # re-pin after a reviewed edit to a pinned file
 ```
 
-**Caveat (`ccsc-6ph.2`):** `scripts/audit-harness verify` exits 2 (`HARNESS_TAMPERED`) on a clean checkout. Nothing has been tampered with: v1.4.0 expects the workflows and `package.json` to be pinned as well, and `.harness-hash` does not pin them. The gate CI trusts is `bash scripts/harness-hash.sh --verify`. Until that bead settles the pin set, re-pin with `bash scripts/harness-hash.sh --init`, not `scripts/audit-harness init`.
+This is the only tamper check. The repo's older `scripts/harness-hash.sh` was removed (`ccsc-6ph.2`) because the two tools disagreed about the pin set.
 
 `/audit-tests` produces `000-docs/TEST_AUDIT.md` and hands gaps to `/implement-tests`; re-run it to refresh the snapshot. The original per-repo baseline is `000-docs/audit-harness-test-baseline-2026-05-01.md`.
 

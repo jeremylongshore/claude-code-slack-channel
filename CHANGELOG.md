@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One tamper check, with a wider pin set** (`ccsc-6ph.2`): the repo had two tamper checks that disagreed. CI ran the repo's own `scripts/harness-hash.sh`, which pinned nine files, while the documented `scripts/audit-harness verify` (the vendored `intent-audit-harness` v1.4.0) expected `package.json` and the workflows to be pinned too and reported `HARNESS_TAMPERED` on a clean checkout. CI now runs `scripts/audit-harness verify`, `scripts/harness-hash.sh` is deleted, and `.harness-hash` pins seventeen files: the seven `.feature` files, `features/jcs-vectors.json`, `.dependency-cruiser.js`, `stryker.conf.mjs`, `package.json` and the six workflows. **Contributor impact:** any change to one of those files, dependency bumps included, must run `scripts/audit-harness init` and commit the new `.harness-hash` with it.
+
 - **Lint and typecheck now cover every production module** (`ccsc-6ph.3`): `biome.json` and `tsconfig.json` named their files one by one, so Biome never looked at eleven of the seventeen root modules (`admin.ts`, `crypto.ts`, `nonce-hitl.ts` and eight others) and `tsc` checked them only when a listed file imported them. Both now take every root `*.ts` plus `features/` and `scripts/`. The newly covered files needed formatting, import ordering and one unused type import removed; no behaviour changes. Three stale comments in `ci.yml` and one in `stryker.conf.mjs` are corrected.
 
 ### Docs

@@ -60,7 +60,7 @@ bash scripts/coverage-floor.sh 95                        # 95% line + function g
 bun scripts/crap-score.ts --threshold 30                 # Per-function complexity ≤ 30
 bunx depcruise --config .dependency-cruiser.js .         # Import-graph invariants
 bash scripts/gherkin-lint.sh --path features/ --strict   # Wall 1 acceptance lint
-bash scripts/harness-hash.sh --verify                    # Tamper check on pinned files
+bash scripts/audit-harness verify                        # Tamper check on pinned files
 ```
 
 Run a single test by name filter: `bun test server.test.ts -t "should reject"`.
@@ -115,9 +115,11 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
 - `features/jcs-interop.test.ts`, `features/gate-properties.test.ts` — cross-cutting
   contract tests (JCS canonicalization, gate property-based fuzz).
 
-Gherkin features, `features/jcs-vectors.json` and `.dependency-cruiser.js` are pinned by `.harness-hash`;
-any byte edit requires `bash scripts/harness-hash.sh --init` to re-pin
-before CI passes.
+Gherkin features, `features/jcs-vectors.json`, `.dependency-cruiser.js`,
+`stryker.conf.mjs`, `package.json` and every file in `.github/workflows/`
+are pinned by `.harness-hash`; any byte edit requires
+`scripts/audit-harness init` to re-pin, committed with the edit, before
+CI passes.
 
 **Design docs** (`000-docs/`):
 - `THREAT-MODEL.md` — trust boundaries, T1–T12 threats, invariants.
