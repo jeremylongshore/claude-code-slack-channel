@@ -42,6 +42,7 @@ import {
   deliveredThreadKey,
   deliveryIdempotencyKey,
   detectNewAllowFrom,
+  EVENT_DEDUP_MAX_ENTRIES,
   EVENT_DEDUP_TTL_MS,
   ExfilBlockedError,
   enforceAuditReceiptCap,
@@ -2356,6 +2357,46 @@ describe('isDuplicateEvent', () => {
     const result = isDuplicateEvent({ channel: 'C1' }, seen, 1000, 60000)
     expect(result).toBe(false)
     expect(seen.size).toBe(0)
+  })
+
+  // GH #11: the cache is bounded; past the cap the oldest entry goes first.
+  test('evicts the oldest entry when a new key arrives at the cap', () => {
+    const seen = new Map<string, number>()
+    for (const ts of ['1.0', '2.0', '3.0']) {
+      isDuplicateEvent({ channel: 'C1', ts }, seen, 1000, 60000, 3)
+    }
+    expect([...seen.keys()]).toEqual(['C1:1.0', 'C1:2.0', 'C1:3.0'])
+    expect(isDuplicateEvent({ channel: 'C1', ts: '4.0' }, seen, 1000, 60000, 3)).toBe(false)
+    expect([...seen.keys()]).toEqual(['C1:2.0', 'C1:3.0', 'C1:4.0'])
+    // The evicted event is no longer recognised; the kept ones still are.
+    expect(isDuplicateEvent({ channel: 'C1', ts: '3.0' }, seen, 1000, 60000, 3)).toBe(true)
+    expect(isDuplicateEvent({ channel: 'C1', ts: '1.0' }, seen, 1000, 60000, 3)).toBe(false)
+    expect([...seen.keys()]).toEqual(['C1:3.0', 'C1:4.0', 'C1:1.0'])
+  })
+
+  test('a duplicate at the cap evicts nothing', () => {
+    const seen = new Map<string, number>()
+    isDuplicateEvent({ channel: 'C1', ts: '1.0' }, seen, 1000, 60000, 2)
+    isDuplicateEvent({ channel: 'C1', ts: '2.0' }, seen, 1000, 60000, 2)
+    expect(isDuplicateEvent({ channel: 'C1', ts: '2.0' }, seen, 1000, 60000, 2)).toBe(true)
+    expect([...seen.keys()]).toEqual(['C1:1.0', 'C1:2.0'])
+  })
+
+  test('the production cap bounds a burst of distinct events inside one TTL window', () => {
+    const seen = new Map<string, number>()
+    const burst = EVENT_DEDUP_MAX_ENTRIES + 500
+    for (let i = 0; i < burst; i++) {
+      isDuplicateEvent({ channel: 'C1', ts: `${i}.0` }, seen, 1000 + i, EVENT_DEDUP_TTL_MS)
+    }
+    expect(seen.size).toBe(EVENT_DEDUP_MAX_ENTRIES)
+    expect(seen.has('C1:0.0')).toBe(false)
+    expect(seen.has('C1:499.0')).toBe(false)
+    expect(seen.has('C1:500.0')).toBe(true)
+    expect(seen.has(`C1:${burst - 1}.0`)).toBe(true)
+  })
+
+  test('the default cap is 2,000 entries', () => {
+    expect(EVENT_DEDUP_MAX_ENTRIES).toBe(2_000)
   })
 
   test('prunes expired entries when checking new events', () => {
@@ -19971,6 +20012,43 @@ describe('activity budget (ccsc-ogq.2)', () => {
       recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW + 1)
       recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW + 2)
       expect(store.get('C0BUDGET1')).toEqual([NOW - 10, NOW, NOW + 1, NOW + 2])
+    })
+
+    test('quiet channels lose their history once it leaves the window', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 5, windowMs: 1000 } },
+        },
+      ])
+      const store = new Map<string, number[]>()
+      recordActivity(store, rules, 'C0BUSY0001', 'Bash', NOW)
+      recordActivity(store, rules, 'C0QUIET001', 'Bash', NOW)
+      recordActivity(store, rules, 'C0QUIET002', 'Bash', NOW + 500)
+      expect([...store.keys()].sort()).toEqual(['C0BUSY0001', 'C0QUIET001', 'C0QUIET002'])
+      // Only the busy channel keeps talking; the others fall out of the window.
+      recordActivity(store, rules, 'C0BUSY0001', 'Bash', NOW + 1000)
+      expect([...store.keys()].sort()).toEqual(['C0BUSY0001', 'C0QUIET002'])
+      recordActivity(store, rules, 'C0BUSY0001', 'Bash', NOW + 1500)
+      expect([...store.entries()]).toEqual([['C0BUSY0001', [NOW + 1000, NOW + 1500]]])
+    })
+
+    test('a budget scoped to one channel records nothing for other channels', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { channel: 'C0BUDGET1', minActivity: { calls: 5, windowMs: HOUR } },
+        },
+      ])
+      const store = new Map<string, number[]>()
+      recordActivity(store, rules, 'C0OTHER01', 'Bash', NOW)
+      expect(store.size).toBe(0)
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW)
+      expect([...store.entries()]).toEqual([['C0BUDGET1', [NOW]]])
     })
 
     test('record then evaluate: the request after the budget is denied', () => {

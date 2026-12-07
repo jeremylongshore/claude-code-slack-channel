@@ -685,8 +685,12 @@ match (`calls` is at least 1). Existing policies evaluate exactly as before.
 one per (channel, tool) for each tool that a loaded budget rule names. After
 every `evaluate()` on the permission relay, whatever the decision, it appends
 `now` to the channel's list and, if the requested tool is one a budget names,
-to that tool's list. It drops timestamps older than the longest `windowMs` any
-loaded rule uses (or keeps nothing when no rule uses `minActivity`). Denied and held
+to that tool's list. A budget scoped to another channel does not count as
+reading this one, so nothing is recorded for channels no budget reads. On
+every call it drops timestamps older than the longest `windowMs` any loaded
+rule uses from **every** list and deletes lists left empty, so a channel that
+goes quiet loses its history once it leaves the window. With no rule using
+`minActivity`, it keeps nothing. Denied and held
 requests count: an agent that keeps retrying after a deny keeps the window
 full, and the budget clears only once it stops.
 

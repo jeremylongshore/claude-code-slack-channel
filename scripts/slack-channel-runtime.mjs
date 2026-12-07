@@ -64383,7 +64383,8 @@ function stripBotMention(text, botUserId2) {
   return text.slice(prefix.length).replace(/^\s+/, "");
 }
 var EVENT_DEDUP_TTL_MS = 6e4;
-function isDuplicateEvent(event, seen, now, ttlMs) {
+var EVENT_DEDUP_MAX_ENTRIES = 2e3;
+function isDuplicateEvent(event, seen, now, ttlMs, maxEntries = EVENT_DEDUP_MAX_ENTRIES) {
   for (const [key2, expiresAt] of seen) {
     if (expiresAt <= now) seen.delete(key2);
   }
@@ -64394,6 +64395,11 @@ function isDuplicateEvent(event, seen, now, ttlMs) {
   }
   const key = `${channel}:${ts}`;
   if (seen.has(key)) return true;
+  while (seen.size >= maxEntries) {
+    const oldest = seen.keys().next().value;
+    if (oldest === void 0) break;
+    seen.delete(oldest);
+  }
   seen.set(key, now + ttlMs);
   return false;
 }
@@ -65068,6 +65074,7 @@ function recordActivity(store, rules, channel, tool, now) {
     const budget = rule.match.minActivity;
     if (budget === void 0) continue;
     maxWindowMs = Math.max(maxWindowMs, budget.windowMs);
+    if (rule.match.channel !== void 0 && rule.match.channel !== channel) continue;
     if (rule.match.tool === void 0) channelCap = Math.max(channelCap, budget.calls + 1);
     else if (rule.match.tool === tool) toolCap = Math.max(toolCap, budget.calls + 1);
   }
@@ -65075,13 +65082,18 @@ function recordActivity(store, rules, channel, tool, now) {
     store.clear();
     return;
   }
-  if (channelCap > 0) appendBounded(store, activityKey(channel), now, maxWindowMs, channelCap);
-  if (toolCap > 0) appendBounded(store, activityKey(channel, tool), now, maxWindowMs, toolCap);
+  for (const [key, stamps] of store) {
+    const kept = stamps.filter((at) => at > now - maxWindowMs);
+    if (kept.length === 0) store.delete(key);
+    else store.set(key, kept);
+  }
+  if (channelCap > 0) appendCapped(store, activityKey(channel), now, channelCap);
+  if (toolCap > 0) appendCapped(store, activityKey(channel, tool), now, toolCap);
 }
-function appendBounded(store, key, now, windowMs, cap) {
-  const kept = (store.get(key) ?? []).filter((at) => at > now - windowMs);
-  kept.push(now);
-  store.set(key, kept.slice(-cap));
+function appendCapped(store, key, now, cap) {
+  const stamps = store.get(key) ?? [];
+  stamps.push(now);
+  store.set(key, stamps.slice(-cap));
 }
 var TIER_PRIORITY = ["admin", "user", "workspace", "default"];
 var INDETERMINATE_PREDICATE_REASON = "predicate unevaluable at gate \u2192 routed to human";

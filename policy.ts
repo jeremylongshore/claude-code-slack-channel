@@ -452,11 +452,17 @@ function activityMet(
 
 /** Record one permission request for the activity budget (ccsc-ogq.2).
  *  Call after every `evaluate()` on the permission relay, whatever the
- *  decision. Mutates `store`: appends `now` under `activityKey(channel)` when
- *  a channel-wide budget exists, and under `activityKey(channel, tool)` when
- *  a budget names `tool`; drops timestamps outside the longest window; caps
- *  each list at the largest `calls` that reads it, plus one. With no budget
- *  rules the store is cleared, so memory is bounded by the policy. */
+ *  decision. Mutates `store`:
+ *    - drops timestamps outside the longest window from EVERY key, and
+ *      deletes keys left empty, so channels that go quiet do not keep
+ *      history;
+ *    - appends `now` under `activityKey(channel)` when a channel-wide budget
+ *      reads this channel, and under `activityKey(channel, tool)` when a
+ *      budget for `tool` reads it (a budget scoped to another channel does
+ *      not);
+ *    - caps each list at the largest `calls` that reads it, plus one.
+ *  With no budget rules the store is cleared, so memory is bounded by the
+ *  policy, not by traffic. */
 export function recordActivity(
   store: Map<string, number[]>,
   rules: readonly PolicyRule[],
@@ -471,6 +477,7 @@ export function recordActivity(
     const budget = rule.match.minActivity
     if (budget === undefined) continue
     maxWindowMs = Math.max(maxWindowMs, budget.windowMs)
+    if (rule.match.channel !== undefined && rule.match.channel !== channel) continue
     if (rule.match.tool === undefined) channelCap = Math.max(channelCap, budget.calls + 1)
     else if (rule.match.tool === tool) toolCap = Math.max(toolCap, budget.calls + 1)
   }
@@ -478,20 +485,19 @@ export function recordActivity(
     store.clear()
     return
   }
-  if (channelCap > 0) appendBounded(store, activityKey(channel), now, maxWindowMs, channelCap)
-  if (toolCap > 0) appendBounded(store, activityKey(channel, tool), now, maxWindowMs, toolCap)
+  for (const [key, stamps] of store) {
+    const kept = stamps.filter((at) => at > now - maxWindowMs)
+    if (kept.length === 0) store.delete(key)
+    else store.set(key, kept)
+  }
+  if (channelCap > 0) appendCapped(store, activityKey(channel), now, channelCap)
+  if (toolCap > 0) appendCapped(store, activityKey(channel, tool), now, toolCap)
 }
 
-function appendBounded(
-  store: Map<string, number[]>,
-  key: string,
-  now: number,
-  windowMs: number,
-  cap: number,
-): void {
-  const kept = (store.get(key) ?? []).filter((at) => at > now - windowMs)
-  kept.push(now)
-  store.set(key, kept.slice(-cap))
+function appendCapped(store: Map<string, number[]>, key: string, now: number, cap: number): void {
+  const stamps = store.get(key) ?? []
+  stamps.push(now)
+  store.set(key, stamps.slice(-cap))
 }
 
 /** Pure evaluator. Walks `rules` in authored order and returns on the
