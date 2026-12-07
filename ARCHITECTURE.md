@@ -229,11 +229,14 @@ The three security-critical gates already live in `lib.ts`:
 - **Inbound gate** (`gate()`): drops every message that is not explicitly allowed
   before it reaches MCP. Bot messages are dropped by default; per-channel
   `allowBotIds` opts specific peer bots in.
-- **Outbound gate** (`assertOutboundAllowed()`): restricts every tool that
-  reads or writes a Slack conversation (`reply`, `react`, `edit_message`,
-  `fetch_messages`, `download_attachment`, `read_peer_manifests`) to threads
-  that previously passed the inbound gate. Files leave only as attachments on
-  `reply`; there is no separate upload tool.
+- **Outbound gate** (`assertOutboundAllowed()`): every tool that reads or
+  writes a Slack conversation (`reply`, `react`, `edit_message`,
+  `fetch_messages`, `download_attachment`, `read_peer_manifests`) may reach a
+  thread only if its channel is opted in through `access.channels` (any thread
+  in that channel, including one with no inbound message yet) or the thread
+  itself previously delivered an inbound message (DMs and other
+  non-opted-in conversations). Files leave only as attachments on `reply`;
+  there is no separate upload tool.
 - **File-exfil guard** (`assertSendable()`): blocks sending files from the state
   directory (`.env`, `access.json`, etc.).
 
