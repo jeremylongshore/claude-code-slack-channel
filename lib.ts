@@ -2174,6 +2174,14 @@ export function stripBotMention(text: string, botUserId: string): string {
 /** How long a seen (channel, ts) pair stays in the dedup cache. */
 export const EVENT_DEDUP_TTL_MS = 60_000
 
+/** Most entries the dedup cache holds (GH #11). Slack's Events API allows
+ *  30,000 events per workspace per hour, about 500 a minute, so one 60 s
+ *  TTL window holds about 500 at the sustained limit. 2,000 leaves four times
+ *  that for bursts. Past the cap the oldest entry is evicted: the worst case
+ *  is a late redelivery of that event being handled twice, which is what
+ *  happened before the cache existed. */
+export const EVENT_DEDUP_MAX_ENTRIES = 2_000
+
 /**
  * Detect and record a duplicate Slack event.
  *
@@ -2189,12 +2197,24 @@ export const EVENT_DEDUP_TTL_MS = 60_000
  * event was already recorded within the window (caller should skip).
  * Events without both channel and ts can't be deduped and are treated as
  * first-time (returns false).
+ *
+ * Bounded at `maxEntries` (GH #11): when a new key arrives and the cache is
+ * full, the oldest entry is evicted first. A Map iterates in insertion order,
+ * so the first key is the oldest. Three things in #11 are deliberately not
+ * done, because none bites at this cap:
+ *   - The prune stays a full O(n) pass. n is at most `maxEntries`.
+ *   - The key stays (channel, ts), not (team, channel, ts). One process
+ *     serves one workspace; add team_id if that ever changes.
+ *   - The TTL stays 60 s, not Slack's 5-minute retry window. The main
+ *     duplicate source is the message + app_mention double subscription,
+ *     which arrives within seconds.
  */
 export function isDuplicateEvent(
   event: Record<string, unknown>,
   seen: Map<string, number>,
   now: number,
   ttlMs: number,
+  maxEntries: number = EVENT_DEDUP_MAX_ENTRIES,
 ): boolean {
   // Prune expired on every check. Cheap in practice — TTL is short and
   // the Map only holds a few minutes of event history.
@@ -2211,6 +2231,11 @@ export function isDuplicateEvent(
   const key = `${channel}:${ts}`
   if (seen.has(key)) return true
 
+  while (seen.size >= maxEntries) {
+    const oldest = seen.keys().next().value
+    if (oldest === undefined) break
+    seen.delete(oldest)
+  }
   seen.set(key, now + ttlMs)
   return false
 }
