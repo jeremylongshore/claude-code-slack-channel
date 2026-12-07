@@ -716,13 +716,16 @@ describe('copied native command with no provider network or dependency tree', ()
       .filter(Boolean)
       .map((line) => JSON.parse(line))
     // The stranger's message was dropped by the gate, for the DM-policy
-    // reason, and nobody else was. The allowlisted sender's
-    // gate.inbound.deliver record is not asserted here: the journal currently
-    // loses it, because its input.thread_ts is undefined for a top-level
-    // message (ccsc-9vxf). That fix adds the assertion.
+    // reason, and nobody else was.
     const drops = journal
       .filter((event) => event.kind === 'gate.inbound.drop')
       .map((event) => `${event.input?.user} ${event.input?.dropReason}`)
     expect(drops).toEqual(['USTRANGER1 dm.policy_closed'])
+    // The allowlisted sender's delivery is recorded too, although a top-level
+    // message has no thread_ts. Before ccsc-9vxf the journal lost this record.
+    const delivers = journal
+      .filter((event) => event.kind === 'gate.inbound.deliver')
+      .map((event) => `${event.input?.user} ${'thread_ts' in (event.input ?? {})}`)
+    expect(delivers).toEqual(['UALLOWED01 false'])
   }, 25000)
 })
