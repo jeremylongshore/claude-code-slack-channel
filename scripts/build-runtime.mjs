@@ -58,8 +58,9 @@ const externals = [
     ),
   ]),
 ].sort()
+const isBuiltin = (name) => builtinModules.includes(name.replace(/^node:/, ''))
 for (const name of externals) {
-  if (!builtinModules.includes(name.replace(/^node:/, ''))) {
+  if (!isBuiltin(name)) {
     throw new Error(`Unexpected external module: ${name}`)
   }
 }
@@ -71,15 +72,33 @@ const ast = ts.createSourceFile(
   true,
   ts.ScriptKind.JS,
 )
+// Every module load left in the output must name a Node builtin. The banner
+// anchors require() at scripts/, so a surviving require('x') of a package
+// would search ancestor node_modules folders at runtime (ccsc-wm8). esbuild's
+// metafile lists externals, but a load esbuild could not resolve (for example
+// a require inside try/catch) is not one of them, so the output is checked
+// directly: require/__require/import() calls, and static import/export-from.
 function checkModuleLoads(node) {
   if (
     ts.isCallExpression(node) &&
     ((ts.isIdentifier(node.expression) &&
       ['require', '__require'].includes(node.expression.text)) ||
-      node.expression.kind === ts.SyntaxKind.ImportKeyword) &&
-    (node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0]))
+      node.expression.kind === ts.SyntaxKind.ImportKeyword)
   ) {
-    throw new Error(`Nonliteral module load: ${node.getText(ast)}`)
+    if (node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0])) {
+      throw new Error(`Nonliteral module load: ${node.getText(ast)}`)
+    }
+    if (!isBuiltin(node.arguments[0].text)) {
+      throw new Error(`Non-builtin module load: ${node.getText(ast)}`)
+    }
+  }
+  if (
+    (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+    node.moduleSpecifier &&
+    ts.isStringLiteral(node.moduleSpecifier) &&
+    !isBuiltin(node.moduleSpecifier.text)
+  ) {
+    throw new Error(`Non-builtin module load: ${node.getText(ast)}`)
   }
   ts.forEachChild(node, checkModuleLoads)
 }
@@ -146,8 +165,16 @@ const noticePaths = [
 const notices = noticePaths
   .map((path) => `===== ${path} =====\n${read(path).toString().trimEnd()}\n`)
   .join('\n')
+// tsconfig.json shapes esbuild's TypeScript transform, so it is an input too.
 const sources = [
-  ...new Set([...inputs, ...noticePaths, 'package.json', 'bun.lock', 'scripts/build-runtime.mjs']),
+  ...new Set([
+    ...inputs,
+    ...noticePaths,
+    'package.json',
+    'bun.lock',
+    'scripts/build-runtime.mjs',
+    'tsconfig.json',
+  ]),
 ].sort()
 const provenance = {
   format: 'ccsc-runtime-v1',
