@@ -34,9 +34,86 @@ const owned = new Map<string, string>()
 // This preload exists ONLY in a temporary fixture. Docker's separate network
 // namespace also denies external access. The container receives only that
 // fixture and a read-only Node binary; no checkout, host HOME or Docker socket.
+//
+// When the fixture holds socket-events.json (ccsc-wm8), the preload also plays
+// Slack's side of Socket Mode in memory: apps.connections.open returns a fake
+// wss URL, the WebSocket upgrade completes over a Duplex stream, and the
+// scripted envelopes are pushed once the test creates release-events. Without
+// that file, apps.connections.open never answers, as before.
 const preload = String.raw`
-const { PassThrough } = require('node:stream');
+const { Duplex, PassThrough } = require('node:stream');
 const { syncBuiltinESMExports } = require('node:module');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const script = fs.existsSync('/fixture/socket-events.json')
+  ? JSON.parse(fs.readFileSync('/fixture/socket-events.json', 'utf8'))
+  : null;
+// Server-to-client frames are unmasked; every scripted payload is under 64 KiB.
+function frame(opcode, payload) {
+  const length = payload.length;
+  const header = length < 126
+    ? Buffer.from([0x80 | opcode, length])
+    : Buffer.from([0x80 | opcode, 126, length >> 8, length & 255]);
+  return Buffer.concat([header, payload]);
+}
+function upgrade(options, request) {
+  const accept = crypto.createHash('sha1')
+    .update(options.headers['Sec-WebSocket-Key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+  let pending = Buffer.alloc(0);
+  const socket = new Duplex({
+    read() {},
+    // Client frames are masked and may arrive split across writes. Answer
+    // pings (Socket Mode drops a link after three unanswered ones) and close
+    // frames; ignore everything else, including acks.
+    write(chunk, _encoding, callback) {
+      pending = Buffer.concat([pending, chunk]);
+      while (pending.length >= 2) {
+        let length = pending[1] & 127;
+        let offset = 2;
+        if (length === 126) {
+          if (pending.length < 4) break;
+          length = pending.readUInt16BE(2);
+          offset = 4;
+        } else if (length === 127) {
+          if (pending.length < 10) break;
+          length = Number(pending.readBigUInt64BE(2));
+          offset = 10;
+        }
+        if (pending.length < offset + 4 + length) break;
+        const opcode = pending[0] & 15;
+        const mask = pending.subarray(offset, offset + 4);
+        const payload = Buffer.from(pending.subarray(offset + 4, offset + 4 + length));
+        for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
+        pending = pending.subarray(offset + 4 + length);
+        if (opcode === 9) socket.push(frame(10, payload));
+        if (opcode === 8) socket.push(frame(8, payload));
+      }
+      callback();
+    },
+    final(callback) {
+      socket.push(null);
+      callback();
+    },
+  });
+  for (const name of ['setTimeout', 'setNoDelay', 'setKeepAlive', 'ref', 'unref']) socket[name] = () => socket;
+  queueMicrotask(() => {
+    request.emit('upgrade', {
+      statusCode: 101,
+      headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-accept': accept },
+    }, socket, Buffer.alloc(0));
+    socket.push(frame(1, Buffer.from(JSON.stringify({
+      type: 'hello', num_connections: 1, connection_info: { app_id: 'A_FIXTURE' }, debug_info: {},
+    }))));
+    // The test creates release-events after the MCP handshake, so no event
+    // can arrive before the client is reading notifications.
+    const wait = setInterval(() => {
+      if (!fs.existsSync('/fixture/release-events')) return;
+      clearInterval(wait);
+      for (const envelope of script) socket.push(frame(1, Buffer.from(JSON.stringify(envelope))));
+    }, 20);
+  });
+}
 const deny = () => { throw new Error('NETWORK_DENIED'); };
 const net = require('node:net');
 net.connect = net.createConnection = net.Socket.prototype.connect = deny;
@@ -57,18 +134,30 @@ function request(options, callback) {
   request.getHeader = () => undefined;
   request.removeHeader = () => request;
   request.abort = () => request.destroy();
+  const respond = (body) => queueMicrotask(() => {
+    const response = new PassThrough();
+    response.statusCode = 200;
+    response.headers = { 'content-type': 'application/json' };
+    response.req = request;
+    callback(response);
+    response.end(JSON.stringify(body));
+  });
   request.end = () => {
+    if (script && options.host === 'wss-fixture.slack.com') {
+      upgrade(options, request);
+      return request;
+    }
     if (options.hostname !== 'slack.com') deny();
-    if (options.path === '/api/apps.connections.open') return request;
+    if (options.path === '/api/apps.connections.open') {
+      if (script) respond({ ok: true, url: 'wss://wss-fixture.slack.com/link/?ticket=fixture' });
+      return request;
+    }
+    if (script && options.path === '/api/users.info') {
+      respond({ ok: true, user: { id: 'UALLOWED01', name: 'fixture-user' } });
+      return request;
+    }
     if (options.path !== '/api/auth.test') deny();
-    queueMicrotask(() => {
-      const response = new PassThrough();
-      response.statusCode = 200;
-      response.headers = { 'content-type': 'application/json' };
-      response.req = request;
-      callback(response);
-      response.end(JSON.stringify({ ok: true, user_id: 'U_FIXTURE', bot_id: 'B_FIXTURE' }));
-    });
+    respond({ ok: true, user_id: 'U_FIXTURE', bot_id: 'B_FIXTURE' });
     return request;
   };
   return request;
@@ -259,17 +348,43 @@ function startCaptured(container: { id: string }) {
   })
 }
 
-async function runProtocol(dir: string, args: string[], wallDeadline = deadlineMs) {
+type Session = {
+  send: (message: object) => void
+  end: () => void
+}
+type SessionHooks = {
+  // Called for each parsed stdout line; a throw fails the session.
+  onLine: (line: Record<string, any>, session: Session) => void
+  // Called on exit with the remaining stdout and all of stderr.
+  onClose: (
+    code: number | null,
+    signal: NodeJS.Signals | null,
+    rest: string,
+    stderr: string,
+  ) => void
+}
+
+// Owns one container from start to removal: a fixed wall deadline, a total
+// output cap, line-by-line JSON parsing of stdout, and reaping on every path.
+async function runSession(
+  dir: string,
+  args: string[],
+  hooks: SessionHooks,
+  wallDeadline = deadlineMs,
+) {
   const container = createContainer(dir, args)
   const child = spawn(docker!, ['start', '--attach', '--interactive', container.id], {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+  const session: Session = {
+    send: (message) => child.stdin.write(`${JSON.stringify(message)}\n`),
+    end: () => child.stdin.end(),
+  }
   let stdout = ''
   let stderr = ''
   let bytes = 0
   let timer: ReturnType<typeof setTimeout>
-  const ids: number[] = []
   const result = new Promise<void>((accept, reject) => {
     // A fixed wall deadline applies even if output stops midway through a line.
     timer = setTimeout(() => reject(new Error('Isolated protocol deadline exceeded')), wallDeadline)
@@ -293,33 +408,7 @@ async function runProtocol(dir: string, args: string[], wallDeadline = deadlineM
           const offset = stdout.indexOf('\n')
           const line = JSON.parse(stdout.slice(0, offset))
           stdout = stdout.slice(offset + 1)
-          ids.push(line.id)
-          if (line.id === 1) {
-            expect(line.result.serverInfo).toEqual({ name: 'slack', version: '0.1.0' })
-            expect(line.result.capabilities.experimental).toEqual({
-              'claude/channel': {},
-              'claude/channel/permission': {},
-            })
-            child.stdin.write(
-              `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
-            )
-            child.stdin.write(
-              `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`,
-            )
-          }
-          if (line.id === 2) {
-            expect(line.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
-              'download_attachment',
-              'edit_message',
-              'fetch_messages',
-              'list_sessions',
-              'publish_manifest',
-              'react',
-              'read_peer_manifests',
-              'reply',
-            ])
-            child.stdin.end()
-          }
+          hooks.onLine(line, session)
         }
       } catch (error) {
         reject(error)
@@ -329,28 +418,22 @@ async function runProtocol(dir: string, args: string[], wallDeadline = deadlineM
     child.stdin.on('error', reject)
     child.on('close', (code, signal) => {
       try {
-        expect(code, `${signal}: ${stderr}`).toBe(0)
-        expect(ids).toEqual([1, 2])
-        expect(stdout).toBe('')
-        expect(stderr).not.toContain('NETWORK_DENIED')
-        expect(stderr).toContain('U_FIXTURE')
+        hooks.onClose(code, signal, stdout, stderr)
         accept()
       } catch (error) {
         reject(error)
       }
     })
-    child.stdin.write(
-      `${JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'offline-fixture', version: '1' },
-        },
-      })}\n`,
-    )
+    session.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'offline-fixture', version: '1' },
+      },
+    })
   })
   try {
     await result
@@ -371,6 +454,68 @@ async function runProtocol(dir: string, args: string[], wallDeadline = deadlineM
     } finally {
       cleanup(container.name, container.token)
     }
+  }
+}
+
+async function runProtocol(dir: string, args: string[], wallDeadline = deadlineMs) {
+  const ids: number[] = []
+  await runSession(
+    dir,
+    args,
+    {
+      onLine: (line, session) => {
+        ids.push(line.id)
+        if (line.id === 1) {
+          expect(line.result.serverInfo).toEqual({ name: 'slack', version: '0.1.0' })
+          expect(line.result.capabilities.experimental).toEqual({
+            'claude/channel': {},
+            'claude/channel/permission': {},
+          })
+          session.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+          session.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+        }
+        if (line.id === 2) {
+          expect(line.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
+            'download_attachment',
+            'edit_message',
+            'fetch_messages',
+            'list_sessions',
+            'publish_manifest',
+            'react',
+            'read_peer_manifests',
+            'reply',
+          ])
+          session.end()
+        }
+      },
+      onClose: (code, signal, rest, stderr) => {
+        expect(code, `${signal}: ${stderr}`).toBe(0)
+        expect(ids).toEqual([1, 2])
+        expect(rest).toBe('')
+        expect(stderr).not.toContain('NETWORK_DENIED')
+        expect(stderr).toContain('U_FIXTURE')
+      },
+    },
+    wallDeadline,
+  )
+}
+
+// A Socket Mode envelope carrying one direct message.
+function directMessage(user: string, text: string, ts: string) {
+  return {
+    envelope_id: `env-${ts}`,
+    type: 'events_api',
+    accepts_response_payload: false,
+    retry_attempt: 0,
+    retry_reason: '',
+    payload: {
+      type: 'event_callback',
+      team_id: 'T_FIXTURE',
+      api_app_id: 'A_FIXTURE',
+      event_id: `Ev${ts.replace('.', '')}`,
+      event_time: 1,
+      event: { type: 'message', channel: 'D0FIXTURE1', channel_type: 'im', user, text, ts },
+    },
   }
 }
 
@@ -503,5 +648,84 @@ describe('copied native command with no provider network or dependency tree', ()
   test('initializes, declares Channels, lists tools and exits on closed stdio', async () => {
     const dir = fixture('SLACK_BOT_TOKEN=xoxb-fixture\nSLACK_APP_TOKEN=xapp-fixture\n')
     await runProtocol(dir, [target(dir)])
+  }, 25000)
+
+  // ccsc-wm8: the inbound gate inside the bundle, not only in source. Two DMs
+  // arrive over the in-memory Socket Mode link: the first from a user the
+  // allowlist does not name, the second from one it does. The allowed one
+  // proves the pipeline delivers; the bundle's own journal proves the gate
+  // dropped the other, so its absence is not just a lost message.
+  test('the bundled gate drops an unlisted sender and delivers an allowlisted one', async () => {
+    const dir = fixture('SLACK_BOT_TOKEN=xoxb-fixture\nSLACK_APP_TOKEN=xapp-fixture\n')
+    writeFileSync(
+      join(dir, 'state/access.json'),
+      JSON.stringify({
+        dmPolicy: 'allowlist',
+        allowFrom: ['UALLOWED01'],
+        channels: {},
+        pending: {},
+      }),
+      { mode: 0o600 },
+    )
+    writeFileSync(
+      join(dir, 'socket-events.json'),
+      JSON.stringify([
+        directMessage('USTRANGER1', 'dropped-canary', '1700000000.000100'),
+        directMessage('UALLOWED01', 'delivered-canary', '1700000000.000200'),
+      ]),
+    )
+    const notifications: Array<{ content: string; meta: Record<string, string> }> = []
+    let settle: ReturnType<typeof setTimeout> | undefined
+    try {
+      // Unsigned journal: this test is about the gate, and the fixture has
+      // no audit-signing key (signing has its own tests).
+      const args = [
+        target(dir),
+        '--audit-log-file',
+        '/fixture/state/audit.log',
+        '--no-audit-signing',
+      ]
+      await runSession(dir, args, {
+        onLine: (line, session) => {
+          if (line.id === 1) {
+            session.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+            writeFileSync(join(dir, 'release-events'), '')
+          }
+          if (line.method === 'notifications/claude/channel') {
+            notifications.push(line.params)
+            // Events are handled in arrival order; give the earlier drop a
+            // moment to reach the journal before closing stdio.
+            if (line.params.content === 'delivered-canary')
+              settle = setTimeout(() => session.end(), 500)
+          }
+        },
+        onClose: (code, signal, rest, stderr) => {
+          expect(code, `${signal}: ${stderr}`).toBe(0)
+          expect(rest).toBe('')
+          expect(stderr).not.toContain('NETWORK_DENIED')
+        },
+      })
+    } finally {
+      clearTimeout(settle)
+    }
+    expect(notifications).toHaveLength(1)
+    expect(notifications[0]!.content).toBe('delivered-canary')
+    expect(notifications[0]!.meta.user_id).toBe('UALLOWED01')
+    const journal = readFileSync(join(dir, 'state/audit.log'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    // The stranger's message was dropped by the gate, for the DM-policy
+    // reason, and nobody else was.
+    const drops = journal
+      .filter((event) => event.kind === 'gate.inbound.drop')
+      .map((event) => `${event.input?.user} ${event.input?.dropReason}`)
+    expect(drops).toEqual(['USTRANGER1 dm.policy_closed'])
+    // The allowlisted sender's delivery is recorded too, although a top-level
+    // message has no thread_ts. Before ccsc-9vxf the journal lost this record.
+    const delivers = journal
+      .filter((event) => event.kind === 'gate.inbound.deliver')
+      .map((event) => `${event.input?.user} ${'thread_ts' in (event.input ?? {})}`)
+    expect(delivers).toEqual(['UALLOWED01 false'])
   }, 25000)
 })
