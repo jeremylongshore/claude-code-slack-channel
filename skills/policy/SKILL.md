@@ -74,7 +74,7 @@ the validator script. Exit cleanly without writing if validation fails.
 1. Read `~/.claude/channels/slack/access.json`
 2. If the `policy` field is missing or empty, print `No policy rules authored. Evaluator applies defaults — see ACCESS.md §Default-branch behavior.` and return.
 3. Otherwise, print a table: `id | effect | match summary | extras`.
-   - **match summary** — join populated fields: `tool=read_file pathPrefix=/workspace` (omit undefined fields).
+   - **match summary** — join populated fields: `tool=read_file pathPrefix=/workspace` (omit undefined fields). Show a budget as `minActivity=<calls>/<windowMs>ms`.
    - **extras** — for `deny` show `reason=…`; for `require_approval` show `ttlMs=… approvers=…`.
 
 ### `lint`
@@ -171,6 +171,13 @@ Common rule-authoring flows, from permissive to strict:
 
 # Two-person quorum for file uploads
 /slack-channel:policy add upload-quorum require_approval '{"tool":"upload_file"}' --approvers 2 --ttl-ms 600000
+
+# Activity budget for this channel: ask a human from the 51st permission
+# request in an hour, deny from the 101st. Add the hard limit FIRST: `add`
+# appends, and a soft rule listed above the hard one shadows it (lint warns).
+# This bounds activity, not tokens or dollars.
+/slack-channel:policy add budget-hard deny '{"minActivity":{"calls":100,"windowMs":3600000}}' --reason "Channel activity budget exhausted for this hour."
+/slack-channel:policy add budget-soft require_approval '{"minActivity":{"calls":50,"windowMs":3600000}}' --ttl-ms 60000
 
 # Lint — check shadows + footguns before you forget
 /slack-channel:policy lint

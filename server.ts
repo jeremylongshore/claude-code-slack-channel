@@ -110,6 +110,7 @@ import {
   parsePolicyRules,
   policyDigest,
   evaluate as policyEvaluate,
+  recordActivity,
 } from './policy.ts'
 import {
   beginDurableStream,
@@ -417,6 +418,9 @@ function getAccess(): Access {
 
 const policyRules: readonly PolicyRule[] = loadPolicyRulesAtBoot()
 const policyApprovals = new Map<ApprovalKey, { ttlExpires: number }>()
+// Activity budget history (ccsc-ogq.2): in memory, reset on restart, bounded by
+// the loaded rules (recordActivity). evaluate() reads it and never writes it.
+const policyActivity = new Map<string, number[]>()
 
 /** Pre-execution audit receipts awaiting their post-execution edit.
  *  Keyed by correlation ID. Populated when a tool call passes policy
@@ -2535,9 +2539,15 @@ mcp.setNotificationHandler(
       sessionKey: { channel: targetChannel, thread: sessionThread },
       actor: 'claude_process',
     }
-    const decision = policyEvaluate(policyCall, policyRules, Date.now(), {
+    const policyNow = Date.now()
+    const decision = policyEvaluate(policyCall, policyRules, policyNow, {
       approvals: policyApprovals,
+      activity: policyActivity,
     })
+    // Count this request whatever the decision: a denied agent that keeps
+    // retrying keeps its budget window full (policy-evaluation-flow.md
+    // § Activity budget).
+    recordActivity(policyActivity, policyRules, targetChannel, params.tool_name, policyNow)
     const route = decidePermissionRoute(decision)
 
     const policySessionKey =
