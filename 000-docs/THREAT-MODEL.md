@@ -155,7 +155,43 @@ missed primitive is a bypass.
 | c | `edit_message`        | replace own prior reply      | only own bot messages, via `ts` issued by Slack in response to (a)                                                  |
 | d | `fetch_messages`      | read history of a channel    | channel must be in `access.channels`; no history read from channels that never passed the inbound gate              |
 | e | `download_attachment` | pull a Slack file URL        | `isSlackFileUrl()` schema check; writes to `inbox/` only; `sanitizeFilename()` applied                              |
-| f | (future) `upload_file`| post a local file to Slack   | **`assertSendable()`** — blocks any path inside the state dir (`.env`, `access.json`, `sessions/`, `audit.log`)     |
+| f | `reply` with `files`  | attach local files to a reply | same as (a), plus **`assertSendable()`** on each path (state dir, denylist, sendable roots) and the secret-value guard on each file's bytes and name |
+| g | `reply` code snippets (design, `ccsc-2kw`) | post a fenced code block from the reply text as a Slack snippet | same as (a); the snippet is reply text, guarded with it — see § Outbound code snippets below |
+
+#### Outbound code snippets (design, `ccsc-2kw`, not yet in code)
+
+Slack does not syntax-highlight inline code blocks; it does highlight a file
+snippet whose filename carries a known extension. The design moves long,
+language-tagged fenced blocks out of a `reply`'s text and posts each as a
+snippet in the same thread. It is a new way for reply text to leave, so it
+inherits every outbound guard the text already has, and adds none of the file
+path's risks.
+
+- **Opt-in per channel.** `ChannelPolicy.codeSnippets` (off by default) sets
+  the minimum block length in lines. A channel without it behaves exactly as
+  today.
+- **Same gate, same order.** The split happens inside the `reply` tool after
+  `assertOutboundAllowed()` and after the secret-value guard has run over the
+  whole reply text, so every snippet byte has already been checked. The guard
+  runs again on each snippet's content at send time; it is cheap, and it keeps
+  the rule "every byte that leaves is guarded" true even if the order changes.
+- **No local file is read.** A snippet uploads in-memory content
+  (`filesUploadV2` with `content`), never a path, so `assertSendable()` has
+  nothing to check and the state directory cannot be reached through this
+  surface.
+- **Fixed filenames.** The filename is `snippet-<n>.<ext>`. The extension comes
+  from a fixed allowlist keyed by the fence's language tag; an unknown tag
+  leaves the block inline. Text from the message never reaches a filename, so
+  the tag cannot be used to smuggle a secret or a path through the name.
+- **Durable like other replies.** On the outbox path, each snippet is a
+  delivery obligation whose content is fixed at record time (like `blocks`),
+  and redelivery dedups the same way file obligations do (`uploadedFileId`,
+  then a filename and size scan of the thread). The content is Claude's reply
+  text, which the outbox already stores for text chunks, so no new class of
+  data lands in `sessions/`.
+- **Residual risk.** A snippet is easier to download than inline text, and
+  that is the point of it. It carries nothing the inline reply would not have
+  carried.
 
 ### State primitives (local files)
 
