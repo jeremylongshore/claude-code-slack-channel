@@ -64371,7 +64371,8 @@ function stripBotMention(text, botUserId2) {
   return text.slice(prefix.length).replace(/^\s+/, "");
 }
 var EVENT_DEDUP_TTL_MS = 6e4;
-function isDuplicateEvent(event, seen, now, ttlMs) {
+var EVENT_DEDUP_MAX_ENTRIES = 2e3;
+function isDuplicateEvent(event, seen, now, ttlMs, maxEntries = EVENT_DEDUP_MAX_ENTRIES) {
   for (const [key2, expiresAt] of seen) {
     if (expiresAt <= now) seen.delete(key2);
   }
@@ -64382,6 +64383,11 @@ function isDuplicateEvent(event, seen, now, ttlMs) {
   }
   const key = `${channel}:${ts}`;
   if (seen.has(key)) return true;
+  while (seen.size >= maxEntries) {
+    const oldest = seen.keys().next().value;
+    if (oldest === void 0) break;
+    seen.delete(oldest);
+  }
   seen.set(key, now + ttlMs);
   return false;
 }
