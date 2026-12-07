@@ -31,7 +31,7 @@ import { canonicalJson } from './journal.ts'
  *  refinement below rejects match specs that constrain zero fields (a
  *  rule that matches everything is almost always a bug).
  *
- *  - `tool`       — exact MCP tool name, e.g. "upload_file".
+ *  - `tool`       — exact tool name as Claude Code sends it, e.g. "Bash".
  *  - `pathPrefix` — canonicalized via realpath by evaluate() (29-A.4);
  *                   the value stored here is the pre-resolve literal.
  *  - `channel`    — Slack channel ID, e.g. "C0123456789".
@@ -397,10 +397,14 @@ export function approvalKey(
 }
 
 /** Set of tools for which an unmatched call defaults to deny-by-omission
- *  (rather than the blanket allow for everything else). Mutation of
- *  external state goes here; read-only tools do not — see
- *  policy-evaluation-flow.md §107-117. */
-export const DEFAULT_REQUIRE_AUTHORED_POLICY: ReadonlySet<string> = new Set(['upload_file'])
+ *  (rather than the blanket allow for everything else). Empty in production
+ *  (ccsc-7l4): the only production caller is the permission relay, where an
+ *  unmatched call already goes to a human approver, and deny-by-omission
+ *  would turn that prompt into a deny no human can override. Callers that
+ *  want the stricter default pass their own set in
+ *  `EvaluateOptions.requireAuthoredPolicy`. See policy-evaluation-flow.md
+ *  § "Why not deny-by-default for all?". */
+export const DEFAULT_REQUIRE_AUTHORED_POLICY: ReadonlySet<string> = new Set()
 
 export interface EvaluateOptions {
   /** (rule, session) → approval window. An entry with `ttlExpires > now`

@@ -140,8 +140,9 @@ export interface Access {
    *  so lib.ts stays decoupled from policy.ts — server.ts calls
    *  `parsePolicyRules()` to produce a validated `PolicyRule[]` at
    *  boot. A missing or empty field means "no authored rules"; the
-   *  evaluator applies its defaults (allow for most tools, deny for
-   *  tools listed in `requireAuthoredPolicy`). Shape is documented in
+   *  evaluator applies its default: allow, which the permission relay
+   *  routes to a human (`requireAuthoredPolicy` is empty in production,
+   *  ccsc-7l4). Shape is documented in
    *  ACCESS.md §Policy rules. */
   policy?: readonly unknown[]
 }

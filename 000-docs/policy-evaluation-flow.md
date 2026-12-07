@@ -152,16 +152,27 @@ context that wants override layering (cohort, enterprise, partner
 engagement).
 
 The default when no rule matches is **deny-by-omission** for tools listed
-in `requireAuthoredPolicy`, and **allow** for others. The default set
-starts as `['upload_file']`; it grows as dangerous tools are added.
+in `requireAuthoredPolicy`, and **allow** for others. **The production
+set is empty** (`ccsc-7l4`). The only production caller of `evaluate()`
+is the permission relay, which sees Claude Code tool names (`Bash`,
+`Write`, `mcp__<server>__<tool>`), and there an unmatched call's allow
+already routes to a human approver (`default_human`). Putting a tool in
+the set would turn that human prompt into a deny no human can override,
+which is stricter than any operator has asked for. The set started as
+`['upload_file']`, a tool name that never reached the relay, so it
+protected nothing. Callers that want deny-by-omission pass their own set
+in `EvaluateOptions.requireAuthoredPolicy`; operators get the same
+effect with an authored `deny` rule.
 
 ### Why not deny-by-default for all?
 
 An empty policy set would make the plugin unusable on first install. The
-pragmatic split: tools whose *only* reason to exist is mutation of
-external state (upload, post, delete) demand an authored rule; read-only
-tools do not. The full list is in `policy.ts` next to the evaluator, not
-in this doc (it changes with tool surface).
+pragmatic split the engine supports: tools whose *only* reason to exist
+is mutation of external state can demand an authored rule, and read-only
+tools do not. In production no tool needs it today, because the
+permission relay's human prompt is already the fallback (see above). The
+list is `DEFAULT_REQUIRE_AUTHORED_POLICY` in `policy.ts`, next to the
+evaluator.
 
 ---
 
@@ -835,7 +846,7 @@ guard.
 | `upload_file` path=`/safe/report.pdf`               | `{ kind: 'allow', rule: 'allow-safe-dir' }`                         |
 | `upload_file` path=`/etc/passwd`                    | `{ kind: 'deny',  rule: 'deny-etc', reason: '…' }`                  |
 | `upload_file` path=`/safe/../etc/passwd` (traversal)| `{ kind: 'deny',  rule: 'deny-etc', reason: '…' }` — realpath wins  |
-| `upload_file` path=`/other/x.pdf`                   | `{ kind: 'deny',  rule: 'default', reason: 'no policy authored…' }` |
+| `upload_file` path=`/other/x.pdf`                   | `{ kind: 'allow' }` (default; the relay asks a human, `ccsc-7l4`)    |
 
 ### Example 3 — Channel + actor scoping for incident response
 
@@ -856,7 +867,7 @@ and `actor` narrow the match.
 | `reply` in `C_INCIDENTS`, actor=`claude_process`             | `{ kind: 'allow', rule: 'incidents-autoreply' }` |
 | `reply` in `C_INCIDENTS`, actor=`session_owner`              | `{ kind: 'allow' }` (default — actor mismatch) |
 | `reply` in `C_OTHER_CHANNEL`                                 | `{ kind: 'allow' }` (default — channel mismatch) |
-| `upload_file` in `C_INCIDENTS`                               | `{ kind: 'deny', rule: 'default' }` (tool mismatch → default deny) |
+| `upload_file` in `C_INCIDENTS`                               | `{ kind: 'allow' }` (default — tool mismatch; the relay asks a human) |
 
 ### Example 4 — Shadow warning (operator-visible at load)
 

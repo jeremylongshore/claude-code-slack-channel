@@ -65130,7 +65130,7 @@ function pathMatchesPrefix(resolvedPath, resolvedPrefix) {
 function approvalKey(ruleId, sessionKey) {
   return `${ruleId}:${sessionKey.channel}:${sessionKey.thread}`;
 }
-var DEFAULT_REQUIRE_AUTHORED_POLICY = /* @__PURE__ */ new Set(["upload_file"]);
+var DEFAULT_REQUIRE_AUTHORED_POLICY = /* @__PURE__ */ new Set();
 function activityKey(channel, tool) {
   return tool === void 0 ? channel : `${channel}\0${tool}`;
 }

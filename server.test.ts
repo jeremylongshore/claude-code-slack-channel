@@ -4085,8 +4085,9 @@ describe('evaluate() — policy engine (29-A.3)', () => {
       baseCall({ tool: 'upload_file', input: { mimeType: 'application/pdf' } }),
       rules,
       0,
+      { requireAuthoredPolicy: new Set(['upload_file']) },
     )
-    // Default for upload_file: deny (in requireAuthoredPolicy).
+    // The rule is skipped, so the explicit deny-by-omission set decides: deny.
     expect(decision.kind).toBe('deny')
     if (decision.kind === 'deny') expect(decision.rule).toBe('default')
   })
@@ -4141,9 +4142,10 @@ describe('evaluate() — policy engine (29-A.3)', () => {
         }),
         rules,
         0,
+        { requireAuthoredPolicy: new Set(['upload_file']) },
       )
       // Traversal resolves outside safeDir → rule doesn't match → default
-      // branch (upload_file is in requireAuthoredPolicy) → deny.
+      // branch (upload_file is in the explicit requireAuthoredPolicy) → deny.
       expect(decision.kind).toBe('deny')
       if (decision.kind === 'deny') expect(decision.rule).toBe('default')
     } finally {
@@ -4166,8 +4168,9 @@ describe('evaluate() — policy engine (29-A.3)', () => {
         baseCall({ tool: 'upload_file', input: { path: join(root, 'ghost.txt') } }),
         rules,
         0,
+        { requireAuthoredPolicy: new Set(['upload_file']) },
       )
-      // upload_file default: deny.
+      // Rule skipped → the explicit deny-by-omission set decides: deny.
       expect(decision.kind).toBe('deny')
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -4182,9 +4185,20 @@ describe('evaluate() — policy engine (29-A.3)', () => {
     expect(decision).toEqual({ kind: 'allow' })
   })
 
-  test('default deny for tools in requireAuthoredPolicy (default set includes upload_file)', async () => {
+  test('the production deny-by-omission set is empty (ccsc-7l4)', async () => {
+    const { evaluate, DEFAULT_REQUIRE_AUTHORED_POLICY } = await import('./policy.ts')
+    expect(DEFAULT_REQUIRE_AUTHORED_POLICY.size).toBe(0)
+    // With no authored rule, any tool takes the plain allow default, which the
+    // permission relay routes to a human approver.
+    expect(evaluate(baseCall({ tool: 'upload_file' }), [], 0)).toEqual({ kind: 'allow' })
+    expect(evaluate(baseCall({ tool: 'Write' }), [], 0)).toEqual({ kind: 'allow' })
+  })
+
+  test('default deny for tools in a caller-supplied requireAuthoredPolicy', async () => {
     const { evaluate } = await import('./policy.ts')
-    const decision = evaluate(baseCall({ tool: 'upload_file' }), [], 0)
+    const decision = evaluate(baseCall({ tool: 'upload_file' }), [], 0, {
+      requireAuthoredPolicy: new Set(['upload_file']),
+    })
     expect(decision.kind).toBe('deny')
     if (decision.kind === 'deny') {
       expect(decision.rule).toBe('default')
@@ -12022,14 +12036,20 @@ describe('fail-closed access defaults — no fail-open footguns (ccsc-1iw.3)', (
   })
 
   // #4 Policy — an unmatched MUTATING tool denies by omission (deny-by-default set).
-  test('default #4: an unmatched mutating tool (upload_file) denies by omission', async () => {
+  // ccsc-7l4: the production deny-by-omission set is empty, so the fail-closed
+  // property for a mutating tool is the same as for a read tool: it never
+  // auto-allows, it routes to a human.
+  test('default #4: an unmatched mutating tool (Write) never auto-allows (routes to human approval)', async () => {
     const { evaluate } = await import('./policy.ts')
+    const { decidePermissionRoute } = await import('./lib.ts')
     const decision = evaluate(
-      { tool: 'upload_file', input: {}, sessionKey, actor: 'claude_process' },
+      { tool: 'Write', input: {}, sessionKey, actor: 'claude_process' },
       [],
       now,
     )
-    expect(decision.kind).toBe('deny')
+    const route = decidePermissionRoute(decision)
+    expect(route.type).toBe('default_human')
+    expect(route.type).not.toBe('auto_allow')
   })
 
   // #5 Policy — an unmatched READ tool NEVER auto-allows; it routes to a human.
@@ -12645,10 +12665,11 @@ describe('Epic 29-B integration — full policy chain', () => {
       },
     ])
     const decision = evaluate(makeCall({ tool: 'upload_file' }), rules, 0)
-    // Default branch: upload_file is in requireAuthoredPolicy → deny.
-    expect(decision.kind).toBe('deny')
+    // No rule matched: the plain allow default (no rule id), which the relay
+    // routes to a human, never the rule's auto_approve.
+    expect(decision).toEqual({ kind: 'allow' })
     const route = decidePermissionRoute(decision)
-    expect(route.type).toBe('deny')
+    expect(route.type).toBe('default_human')
   })
 
   // ── me6.9 ────────────────────────────────────────────────────────────
@@ -12817,14 +12838,17 @@ describe('Epic 29-B integration — full policy chain', () => {
     if (decision.kind === 'deny') expect(decision.rule).toBe('no-shell')
   })
 
-  test('me6.10: default-deny for upload_file with no authored rule surfaces a default reason', async () => {
-    // upload_file is in DEFAULT_REQUIRE_AUTHORED_POLICY. With no
-    // authored rule, the default branch fires with rule='default'.
-    // The reason is a fixed template surfaced to Claude so the model
-    // knows why the call was rejected.
+  test('me6.10: default-deny for a tool in requireAuthoredPolicy surfaces a default reason', async () => {
+    // upload_file is in the caller-supplied requireAuthoredPolicy (the
+    // production default is empty, ccsc-7l4). With no authored rule, the
+    // default branch fires with rule='default'. The reason is a fixed
+    // template surfaced to Claude so the model knows why the call was
+    // rejected.
     const { evaluate } = await loadPolicy()
     const { decidePermissionRoute } = await loadLib()
-    const decision = evaluate(makeCall({ tool: 'upload_file' }), [], 0)
+    const decision = evaluate(makeCall({ tool: 'upload_file' }), [], 0, {
+      requireAuthoredPolicy: new Set(['upload_file']),
+    })
     expect(decision.kind).toBe('deny')
     if (decision.kind === 'deny') {
       expect(decision.rule).toBe('default')

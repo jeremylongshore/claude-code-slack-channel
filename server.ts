@@ -537,8 +537,9 @@ function loadPolicyRulesAtBoot(): readonly PolicyRule[] {
   const raw = bootAccess.policy
   if (raw === undefined || (Array.isArray(raw) && raw.length === 0)) {
     // Missing or empty `policy` field is the first-install path — no
-    // authored rules means the evaluator applies defaults (allow most
-    // tools, deny tools in requireAuthoredPolicy). Not an error.
+    // authored rules means the evaluator applies its default: allow, which
+    // the relay routes to a human (the deny-by-omission set is empty,
+    // ccsc-7l4). Not an error.
     return []
   }
   let parsed: PolicyRule[]
