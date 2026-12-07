@@ -236,11 +236,12 @@ type PolicyRule =
 
 #### Boot-time linters
 
-The loader runs three checks at boot; all are warn-not-block except parse errors:
+The loader runs four checks at boot; all are warn-not-block except duplicate ids and parse errors:
 
 1. **Duplicate-id detection** — fatal at boot. Two rules sharing an `id` cannot coexist.
 2. **Shadow detection** — warning. Flags later rules made unreachable by an earlier, less-specific rule. Operators may intentionally author unreachable rules (placeholders during refactors) so this is informational.
-3. **Broad-auto-approve linter** (ccsc-me6.7) — warning. Flags `auto_approve` rules whose `match` lacks both `tool` and `pathPrefix`. Without one of those, the rule auto-approves *any* tool call within its scope — almost always a misconfiguration. Narrow the rule or convert to `require_approval`.
+3. **Unenforceable-predicate linter** (ccsc-x0t.5) — warning. Names every rule using `pathPrefix` or `argEquals` and says how it behaves at the permission relay instead (see "What the live gate can check" below).
+4. **Broad-auto-approve linter** (ccsc-me6.7) — warning. Flags `auto_approve` rules whose `match` lacks both `tool` and `pathPrefix`. Without one of those, the rule auto-approves *any* tool call within its scope — almost always a misconfiguration. Narrow the rule or convert to `require_approval`.
 
 ### MatchSpec
 
@@ -254,6 +255,8 @@ type MatchSpec = {
   minActivity?: { calls: number; windowMs: number }  // activity budget (ccsc-ogq.2)
 }
 ```
+
+**What the live gate can check.** In production the server evaluates policy when Claude Code asks for permission. That request carries the tool name and a short preview string, not the tool's arguments. So `tool`, `channel`, `actor` and `minActivity` are checked exactly, while `pathPrefix` and `argEquals` cannot be: an `auto_approve` rule that uses one is skipped (never auto-approved on a predicate it cannot confirm), and a `deny` or `require_approval` rule that uses one sends the request to a human. The server prints a warning at boot for every such rule, and so does `/slack-channel:policy lint`. Full rule: [`000-docs/policy-evaluation-flow.md` § Input-unavailable fail-safe](000-docs/policy-evaluation-flow.md#input-unavailable-fail-safe-ccsc-x0t5).
 
 **At least one field must be constrained.** A match that restricts zero fields (either literally `{}` or `{ argEquals: {} }`) is a load-time error — a rule that matches every call is almost always a bug.
 
@@ -300,8 +303,8 @@ Policies live under the top-level `policy` key in `access.json` (same file as `d
   "channels": { "C0123456789": { "replyAllowedFrom": [] } },
   "pending": {},
   "policy": [
-    { "id": "safe-reads", "effect": "auto_approve", "match": { "tool": "read_file", "pathPrefix": "/workspace/docs" } },
-    { "id": "no-shell",   "effect": "deny",         "match": { "tool": "run_shell" }, "reason": "Shell execution is not permitted from this channel." }
+    { "id": "docs-reads", "effect": "auto_approve", "match": { "tool": "Read", "channel": "C0123456789" } },
+    { "id": "no-shell",   "effect": "deny",         "match": { "tool": "Bash", "channel": "C0123456789" }, "reason": "Shell commands are not permitted from this channel." }
   ]
 }
 ```

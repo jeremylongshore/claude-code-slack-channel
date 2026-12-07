@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Policy examples now use rules that fire in production, and the validator warns about ones that cannot** (`ccsc-26pe`). The `policy` skill and `ACCESS.md` showed rules for tools named `read_file`, `run_shell` and `upload_file`, which Claude Code never sends, and used `pathPrefix`, which the permission relay cannot check. A copied example never matched. They now use `Read`, `Bash` and `Write` with `channel`, and `ACCESS.md` explains what the live gate can check. `scripts/policy-validate.ts` now returns an `unenforceable` list (the same warning the server prints at boot), which `/slack-channel:policy lint` and `add` print as `UNENFORCEABLE:` lines. The worked examples in `policy-evaluation-flow.md` are labelled as engine illustrations.
+
 - **The policy engine's production deny-by-omission set is now empty** (`ccsc-7l4`). `DEFAULT_REQUIRE_AUTHORED_POLICY` held one name, `upload_file`, a tool that never reaches `evaluate()`: its only production caller is the permission relay, which sees Claude Code tool names such as `Bash` or `mcp__<server>__<tool>`. Behaviour does not change. An unmatched permission request still goes to a human approver in Slack, which is the fallback the set would have replaced with a deny no human could override. Callers can still pass their own set in `EvaluateOptions.requireAuthoredPolicy`, and operators block a tool outright with an authored `deny` rule. `ACCESS.md` and `policy-evaluation-flow.md` now say so, and `ACCESS.md`'s `tool` field example names real tools.
 
 ### Fixed
