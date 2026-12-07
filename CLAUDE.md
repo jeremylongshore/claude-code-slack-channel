@@ -51,7 +51,7 @@ bun scripts/crap-score.ts --threshold 30                  # Per-function complex
 
 What the gates do that their names don't tell you:
 
-- **Runtime bundle check** runs before the nine gates. `scripts/build-runtime.mjs --check` rebuilds the bundle in memory and fails if `scripts/slack-channel-runtime.mjs`, its `.LICENSES.txt` or its `.provenance.json` differ by a byte. The provenance file hashes every input, so any edit to a runtime module that `server.ts` imports, to `package.json` or to `bun.lock` makes the check fail until you run `node scripts/build-runtime.mjs` and commit the three regenerated files. Build from a clean `bun install --frozen-lockfile`: the builder refuses a `node_modules` that disagrees with the lockfile. Never edit the three files by hand.
+- **Runtime bundle check** runs before the nine gates. `scripts/build-runtime.mjs --check` rebuilds the bundle in memory and fails if `scripts/slack-channel-runtime.mjs`, its `.LICENSES.txt` or its `.provenance.json` differ by a byte. The provenance file hashes every input, so any edit to a runtime module that `server.ts` imports, to `package.json`, `bun.lock` or `tsconfig.json` makes the check fail until you run `node scripts/build-runtime.mjs` and commit the three regenerated files. Build from a clean `bun install --frozen-lockfile`: the builder refuses a `node_modules` that disagrees with the lockfile. Never edit the three files by hand. **CI's rebuild is what the bundle's trust rests on.** `ci.yml` rebuilds after a fresh frozen install, which checks every package against `bun.lock`'s integrity hashes. A local rebuild checks only that installed names and versions match the lock, not the installed bytes, so a tampered `node_modules` with the right versions would build cleanly on a laptop. The builder also rejects any module load left in the output that does not name a Node builtin.
 - **Biome** runs a curated rule set (`recommended: false`) with the formatter on, so a formatting diff fails the gate. It covers every root `*.ts` module plus `features/` and `scripts/`.
 - **Typecheck** covers the same set: every root `*.ts`, `features/` and `scripts/`.
 - **Coverage floor** averages per-file percentages across production files; `features/` rows are excluded as test glue.
@@ -111,7 +111,7 @@ Do not use `gh pr merge --admin`, and do not loosen branch protection to move a 
 
 ## Architecture
 
-Bun and TypeScript in strict mode, no framework. Seventeen production modules sit flat at the repo root; `wc -l *.ts` shows current sizes. The runtime dependencies are `@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod` and `tsx`. `esbuild` is a development dependency pinned to an exact version for the bundle build.
+Bun and TypeScript in strict mode, no framework. Seventeen production modules sit flat at the repo root; `wc -l *.ts` shows current sizes. The runtime dependencies are `@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode` and `zod`; the committed bundle carries them, so an installed plugin needs none of them on disk. `esbuild` is a development dependency pinned to an exact version for the bundle build.
 
 The load-bearing core:
 

@@ -67,7 +67,7 @@ Security is defense-in-depth: an inbound gate drops ungated messages before they
 
 ### Executive Summary
 
-claude-code-slack-channel is a production-oriented MCP server that bridges Slack workspaces to Claude Code sessions and governs every tool call in between. The implementation spans ~16 production TypeScript modules in strict mode — `server.ts` (~3,250 lines of stateful runtime wiring) and `lib.ts` (~1,894 lines of pure, testable functions) at the core, with `policy.ts` (tier-aware policy engine), `journal.ts` (hash-chained + Ed25519-signed audit log), `supervisor.ts` (per-thread session state machine), `manifest.ts` (bot-manifest protocol), and epic-scoped sibling modules for crypto/key-management, admin commands, cross-channel HITL nonces, peer-bot rate limiting, mute store, streaming replies, and the ACP adapter. Five runtime dependencies (`@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod`, `tsx`) — no frameworks, no middleware, no build step for Bun.
+claude-code-slack-channel is a production-oriented MCP server that bridges Slack workspaces to Claude Code sessions and governs every tool call in between. The implementation spans ~16 production TypeScript modules in strict mode — `server.ts` (~3,250 lines of stateful runtime wiring) and `lib.ts` (~1,894 lines of pure, testable functions) at the core, with `policy.ts` (tier-aware policy engine), `journal.ts` (hash-chained + Ed25519-signed audit log), `supervisor.ts` (per-thread session state machine), `manifest.ts` (bot-manifest protocol), and epic-scoped sibling modules for crypto/key-management, admin commands, cross-channel HITL nonces, peer-bot rate limiting, mute store, streaming replies, and the ACP adapter. Four runtime dependencies (`@modelcontextprotocol/sdk`, `@slack/web-api`, `@slack/socket-mode`, `zod`) — no frameworks, no middleware. The installed plugin runs a committed single-file Node.js bundle of them; Bun runs the TypeScript sources directly for development.
 
 **v0.10.0** is the governance cluster. Journal v2 signs every audit event with Ed25519 over RFC 8785 JCS canonical form, carrying a policy attestation; `verifyJournal()` validates mixed v1→v2 chains offline and treats a v2→v1 rollback as a tamper signal. The audit-signing key loads at boot from a SOPS+age-encrypted file, with an operator CLI (`audit-key init` / `rotate`) for key lifecycle (90-day cadence, RFC 6962-style rotation events). Admin commands (`!clear` / `!restart`) route through the full gate → policy → journal → execute pipeline; destructive verbs require an HMAC nonce confirmed from a second channel. Peer-bot coordination gained a per-`(channel, bot_id)` sliding-window rate limit plus `!mute`/`!unmute`. Streaming replies arrive via progressive `chat.update`. Policy evaluation became tier-aware (strictest-tier-wins), and denied calls are context-stripped to defeat retry-rephrase loops.
 
@@ -81,12 +81,12 @@ claude-code-slack-channel is a production-oriented MCP server that bridges Slack
 
 | Category | Technology | Version | Purpose |
 |----------|------------|---------|---------|
-| Runtime | Bun | 1.x | Primary execution runtime (also runs under Node.js via tsx) |
+| Runtime | Bun | 1.x | Development and test runtime; the installed plugin runs the committed Node.js bundle |
 | Protocol | @modelcontextprotocol/sdk | 1.32.x | MCP server + stdio transport |
 | Connection | @slack/socket-mode | 2.0.x | Outbound WebSocket to Slack (no public URL) |
 | API | @slack/web-api | 7.15.x | Slack REST API (messages, files, reactions, interactions) |
 | Validation | zod | 4.6.x | Schema validation for permission relay + audit journal events |
-| Loader | tsx | 4.x | TypeScript execution under Node.js |
+| Bundler | esbuild | 0.28 | Builds the committed Node.js runtime bundle (development only) |
 | Crypto | Node built-in Ed25519 + RFC 8785 JCS | — | Signed, canonical audit events (no new runtime dep) |
 | Language | TypeScript | 5.9.x | Strict mode, type-checked |
 | Container | Docker (oven/bun) | — | Optional isolated runtime |
