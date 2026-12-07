@@ -510,7 +510,14 @@ export interface DurableFileReply {
 }
 
 export type DurableFileDeliveryResult =
-  | { status: 'delivered'; ts: string | undefined; messagesSent: number; filesSent: number }
+  | {
+      status: 'delivered'
+      ts: string | undefined
+      messagesSent: number
+      filesSent: number
+      /** ccsc-2kw — code snippets sent, counted apart from `filesSent`. */
+      snippetsSent: number
+    }
   | { status: 'queued'; delivered: number; pending: number }
 
 /** Durable delivery of a reply with file attachments (ccsc-o7x.5) — the
@@ -579,18 +586,26 @@ export async function deliverFileReplyDurably(
   }))
   const records = [...textRecords, ...snippetRecords, ...fileRecords]
   await handle.recordTerminalDeliveries(token, records)
+  // The upload dedup scan only counts files shared since the obligation was
+  // recorded, so it needs the recorded time. With 0 it would match an OLDER
+  // file of the same name and size from an earlier reply and mark this upload
+  // delivered without sending it (a loss; snippets make it likely, since every
+  // reply restarts at snippet-1.<ext>). If the record cannot be read back,
+  // Infinity turns the name/size scan off: the worst case is a duplicate.
+  const recordedAt = new Map((handle.session.outbox ?? []).map((o) => [o.id, o.createdAt]))
 
   const total = records.length
   let firstTs: string | undefined
   let messagesSent = 0
   let filesSent = 0
+  let snippetsSent = 0
   let delivered = 0
   for (const record of records) {
     const obligation: DeliveryObligation = {
       ...record,
       attempts: 0,
       state: 'pending',
-      createdAt: 0,
+      createdAt: recordedAt.get(record.id) ?? Number.POSITIVE_INFINITY,
     }
     try {
       if (obligation.snippet !== undefined) {
@@ -603,7 +618,7 @@ export async function deliverFileReplyDurably(
           attempts: 1,
           uploadedFileId: fileId,
         })
-        filesSent++
+        snippetsSent++
       } else if (obligation.upload !== undefined) {
         const fileId = await sendFileObligation(deps.files, obligation)
         await markObligation(handle, token, obligation.id, {
@@ -642,7 +657,7 @@ export async function deliverFileReplyDurably(
       return { status: 'queued', delivered, pending: total - delivered }
     }
   }
-  return { status: 'delivered', ts: firstTs, messagesSent, filesSent }
+  return { status: 'delivered', ts: firstTs, messagesSent, filesSent, snippetsSent }
 }
 
 /** Pull the uploaded Slack file id out of a `filesUploadV2` response, tolerant of

@@ -64262,7 +64262,7 @@ function codeSnippetMinLines(policy) {
   }
   return minLines;
 }
-var FENCE_OPEN_RE = /^```([A-Za-z0-9_+#.-]*)[ \t]*$/;
+var FENCE_OPEN_RE = /^```([^`]*)$/;
 var FENCE_CLOSE_RE = /^```[ \t]*$/;
 function extractCodeSnippets(text, minLines) {
   if (minLines === void 0) return { text, snippets: [] };
@@ -64279,7 +64279,7 @@ function extractCodeSnippets(text, minLines) {
       continue;
     }
     const body = lines.slice(i + 1, close);
-    const language = open2[1].toLowerCase();
+    const language = open2[1].trim().toLowerCase();
     const ext = CODE_SNIPPET_EXTENSIONS.get(language);
     if (ext === void 0 || body.length < minLines) {
       out.push(...lines.slice(i, close + 1));
@@ -65630,17 +65630,19 @@ async function deliverFileReplyDurably(deps, reply) {
   }));
   const records = [...textRecords, ...snippetRecords, ...fileRecords];
   await handle.recordTerminalDeliveries(token, records);
+  const recordedAt = new Map((handle.session.outbox ?? []).map((o) => [o.id, o.createdAt]));
   const total = records.length;
   let firstTs;
   let messagesSent = 0;
   let filesSent = 0;
+  let snippetsSent = 0;
   let delivered = 0;
   for (const record2 of records) {
     const obligation = {
       ...record2,
       attempts: 0,
       state: "pending",
-      createdAt: 0
+      createdAt: recordedAt.get(record2.id) ?? Number.POSITIVE_INFINITY
     };
     try {
       if (obligation.snippet !== void 0) {
@@ -65653,7 +65655,7 @@ async function deliverFileReplyDurably(deps, reply) {
           attempts: 1,
           uploadedFileId: fileId
         });
-        filesSent++;
+        snippetsSent++;
       } else if (obligation.upload !== void 0) {
         const fileId = await sendFileObligation(deps.files, obligation);
         await markObligation(handle, token, obligation.id, {
@@ -65689,7 +65691,7 @@ async function deliverFileReplyDurably(deps, reply) {
       return { status: "queued", delivered, pending: total - delivered };
     }
   }
-  return { status: "delivered", ts: firstTs, messagesSent, filesSent };
+  return { status: "delivered", ts: firstTs, messagesSent, filesSent, snippetsSent };
 }
 function extractUploadedFileId(res) {
   const r = res;
@@ -67721,7 +67723,7 @@ async function executeReplyFileDurablePath(opts) {
       content: [
         {
           type: "text",
-          text: `Sent ${result.messagesSent} message(s) + ${result.filesSent} file(s) to ${chatId}${result.ts ? ` [ts: ${result.ts}]` : ""}`
+          text: `Sent ${result.messagesSent} message(s)${attachmentCountSuffix(result.snippetsSent, result.filesSent)} to ${chatId}${result.ts ? ` [ts: ${result.ts}]` : ""}`
         }
       ]
     };
@@ -67758,11 +67760,14 @@ async function executeReplyAttachmentUploads(files, snippets, chatId, threadTs, 
 function hasReplyAttachments(files, snippets) {
   return (files?.length ?? 0) > 0 || snippets.length > 0;
 }
-function replyAttachmentSuffix(files, snippets) {
+function attachmentCountSuffix(snippetCount, fileCount) {
   let suffix = "";
-  if (snippets.length > 0) suffix += ` + ${snippets.length} snippet(s)`;
-  if (files?.length) suffix += ` + ${files.length} file(s)`;
+  if (snippetCount > 0) suffix += ` + ${snippetCount} snippet(s)`;
+  if (fileCount > 0) suffix += ` + ${fileCount} file(s)`;
   return suffix;
+}
+function replyAttachmentSuffix(files, snippets) {
+  return attachmentCountSuffix(snippets.length, files?.length ?? 0);
 }
 function gateReplyOutbound(opts) {
   const { chatId, threadTs, text, blocks, ctx } = opts;

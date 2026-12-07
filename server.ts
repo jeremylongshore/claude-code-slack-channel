@@ -1544,7 +1544,7 @@ async function executeReplyFileDurablePath(opts: {
       content: [
         {
           type: 'text',
-          text: `Sent ${result.messagesSent} message(s) + ${result.filesSent} file(s) to ${chatId}${result.ts ? ` [ts: ${result.ts}]` : ''}`,
+          text: `Sent ${result.messagesSent} message(s)${attachmentCountSuffix(result.snippetsSent, result.filesSent)} to ${chatId}${result.ts ? ` [ts: ${result.ts}]` : ''}`,
         },
       ],
     }
@@ -1607,15 +1607,21 @@ function hasReplyAttachments(
   return (files?.length ?? 0) > 0 || snippets.length > 0
 }
 
-/** The ` + N snippet(s) + M file(s)` tail of a reply's result text. */
+/** The ` + N snippet(s) + M file(s)` tail of a reply's result text. Shared by
+ *  the direct, streamed and durable paths so all three report the same counts;
+ *  a zero count is left out. */
+function attachmentCountSuffix(snippetCount: number, fileCount: number): string {
+  let suffix = ''
+  if (snippetCount > 0) suffix += ` + ${snippetCount} snippet(s)`
+  if (fileCount > 0) suffix += ` + ${fileCount} file(s)`
+  return suffix
+}
+
 function replyAttachmentSuffix(
   files: readonly string[] | undefined,
   snippets: readonly CodeSnippet[],
 ): string {
-  let suffix = ''
-  if (snippets.length > 0) suffix += ` + ${snippets.length} snippet(s)`
-  if (files?.length) suffix += ` + ${files.length} file(s)`
-  return suffix
+  return attachmentCountSuffix(snippets.length, files?.length ?? 0)
 }
 
 /** The reply tool's outbound gate prefix, run before anything is sent: the

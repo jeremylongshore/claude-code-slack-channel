@@ -1857,7 +1857,11 @@ export function codeSnippetMinLines(policy: ChannelPolicy | undefined): number |
   return minLines
 }
 
-const FENCE_OPEN_RE = /^```([A-Za-z0-9_+#.-]*)[ \t]*$/
+// Any opening fence, as CommonMark reads one: three backticks and an info
+// string with no backtick in it. Matching every opener (not only the
+// allowlisted shapes) matters: an opener we skipped would leave its closing
+// fence to be misread as a new opener, which swallows the next block.
+const FENCE_OPEN_RE = /^```([^`]*)$/
 const FENCE_CLOSE_RE = /^```[ \t]*$/
 
 /** Split a reply into inline text and code snippets (ccsc-2kw). A fenced block
@@ -1884,7 +1888,9 @@ export function extractCodeSnippets(
       continue
     }
     const body = lines.slice(i + 1, close)
-    const language = open[1]!.toLowerCase()
+    // Only a bare tag is eligible: an info string with anything after the
+    // tag (`python title="x"`) stays inline, because its key is not in the map.
+    const language = open[1]!.trim().toLowerCase()
     const ext = CODE_SNIPPET_EXTENSIONS.get(language)
     if (ext === undefined || body.length < minLines) {
       out.push(...lines.slice(i, close + 1))

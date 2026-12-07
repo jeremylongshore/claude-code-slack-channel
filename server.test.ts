@@ -8513,7 +8513,13 @@ describe('deliverFileReplyDurably (ccsc-o7x.5)', () => {
       base,
     )
 
-    expect(result).toEqual({ status: 'delivered', ts: 'ts-9', messagesSent: 1, filesSent: 1 })
+    expect(result).toEqual({
+      status: 'delivered',
+      ts: 'ts-9',
+      messagesSent: 1,
+      filesSent: 1,
+      snippetsSent: 0,
+    })
     expect(uploads).toEqual(['r-1:file:0'])
     const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
     expect(obs.find((o) => o.id === 'r-1:0')).toMatchObject({ state: 'delivered' })
@@ -8698,9 +8704,10 @@ describe('extractCodeSnippets (ccsc-2kw)', () => {
   })
 
   test('filenames never carry message text: a hostile tag cannot reach the filename', () => {
-    // Tags that are not exact allowlist keys stay inline; path-like tags do not
-    // even parse as a fence open. Every filename that does come out has the
-    // fixed snippet-<n>.<allowlisted ext> shape.
+    // Tags that are not exact allowlist keys stay inline (each is still read
+    // as a fence, so its closing line cannot swallow the next block). Every
+    // filename that does come out has the fixed snippet-<n>.<allowlisted ext>
+    // shape.
     const hostile = [
       fence('../../etc/passwd', 5),
       fence('python.exe', 5),
@@ -8715,6 +8722,29 @@ describe('extractCodeSnippets (ccsc-2kw)', () => {
       expect(s.filename).toMatch(/^snippet-\d+\.[a-z]+$/)
       expect(allowedExts.has(s.ext)).toBe(true)
     }
+  })
+
+  test('an unsupported block before an eligible one does not hide it (Greptile #333)', () => {
+    // The `python title="old.py"` opener is not an allowlist key. Before the
+    // fix it was not read as a fence at all, so its closing line opened a new
+    // untagged block that swallowed the eligible block after it.
+    const unsupported = '```python title="old.py"\nold 1\nold 2\n```'
+    const text = `${unsupported}\nNow the fix:\n${fence('python', 3)}`
+    const result = extractCodeSnippets(text, 3)
+    expect(result.text).toBe(`${unsupported}\nNow the fix:\n[code: snippet-1.py, attached below]`)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.py'])
+  })
+
+  test('a fence tag with surrounding spaces is still recognised', () => {
+    const result = extractCodeSnippets('``` python \na\nb\n```', 2)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.py'])
+  })
+
+  test('a line of backticks with a backtick in the info string is not a fence', () => {
+    const notAFence = '```python```'
+    const text = `${notAFence}\n${fence('python', 2)}`
+    const result = extractCodeSnippets(text, 2)
+    expect(result.text).toBe('```python```\n[code: snippet-1.py, attached below]')
   })
 
   test('every allowlist entry maps a lowercase tag to a lowercase extension', () => {
@@ -9042,7 +9072,13 @@ describe('deliverFileReplyDurably with snippets (ccsc-2kw)', () => {
       { supervisor: sup, post: poster, files: fileDeps, snippets: makeSnippetDeps() },
       reply,
     )
-    expect(result).toEqual({ status: 'delivered', ts: 'ts-1', messagesSent: 1, filesSent: 2 })
+    expect(result).toEqual({
+      status: 'delivered',
+      ts: 'ts-1',
+      messagesSent: 1,
+      filesSent: 1,
+      snippetsSent: 1,
+    })
     expect(order).toEqual(['r-1:0', 'r-1:snippet:0', 'r-1:file:0'])
     // loadSession runs the obligation Zod schema, so this also proves the
     // additive `snippet` field round-trips through disk.
@@ -9071,6 +9107,77 @@ describe('deliverFileReplyDurably with snippets (ccsc-2kw)', () => {
     expect(order).toEqual(['r-1:0'])
     const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
     expect(obs.find((o) => o.id === 'r-1:snippet:0')).toMatchObject({ state: 'dead' })
+  })
+
+  test('the inline send scans for duplicates from the recorded time, not from 0 (Greptile #333)', async () => {
+    // The thread already holds an OLDER snippet-1.py of the same byte length
+    // (an earlier reply's `print(0)`). The real adapter's dedup scan must not
+    // match it, or this reply's snippet is marked delivered and never sent.
+    await seedSession()
+    const sup = makeSupervisor()
+    const uploads: string[] = []
+    const client = {
+      conversations: {
+        replies: async () => ({
+          // 1_699_999_000 s is before the supervisor clock (1_700_000_000_000 ms).
+          messages: [
+            { ts: '1699999000.000100', files: [{ id: 'F-old', name: 'snippet-1.py', size: 9 }] },
+          ],
+        }),
+      },
+      filesUploadV2: async (args: Record<string, unknown>) => {
+        uploads.push(String(args.content))
+        return { files: [{ id: 'F-new' }] }
+      },
+    }
+    const snippetDeps = createSnippetSendDeps({
+      client: client as never,
+      assertNoSecretValues: () => {},
+      journalExfilBlock: () => {},
+    })
+    const result = await deliverFileReplyDurably(
+      { supervisor: sup, post: poster, files: fileDeps, snippets: snippetDeps },
+      { ...reply, files: [] },
+    )
+    expect(uploads).toEqual(['print(1)\n'])
+    expect(result).toEqual({
+      status: 'delivered',
+      ts: 'ts-1',
+      messagesSent: 1,
+      filesSent: 0,
+      snippetsSent: 1,
+    })
+    const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
+    expect(obs.find((o) => o.id === 'r-1:snippet:0')).toMatchObject({ uploadedFileId: 'F-new' })
+  })
+
+  test('every inline obligation carries the time the supervisor recorded', async () => {
+    await seedSession()
+    const sup = makeSupervisor()
+    const seen: number[] = []
+    const snippetDeps: SnippetUploadDeps = {
+      guard: () => {},
+      findUploaded: async (ob) => {
+        seen.push(ob.createdAt)
+        return null
+      },
+      upload: async () => 'F-x',
+    }
+    const filesSeen: number[] = []
+    const files: FileUploadDeps = {
+      readAndGuard: async () => new Uint8Array([1]),
+      findUploaded: async (ob) => {
+        filesSeen.push(ob.createdAt)
+        return null
+      },
+      upload: async () => 'F-y',
+    }
+    await deliverFileReplyDurably(
+      { supervisor: sup, post: poster, files, snippets: snippetDeps },
+      reply,
+    )
+    expect(seen).toEqual([1_700_000_000_000])
+    expect(filesSeen).toEqual([1_700_000_000_000])
   })
 
   test('a snippet obligation without snippet deps is queued for the poller, not sent', async () => {
