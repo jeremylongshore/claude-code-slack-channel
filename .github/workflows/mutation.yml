@@ -2,8 +2,9 @@ name: Mutation
 
 # Stryker mutation testing — the deferred CI gate from ccsc-0mn.
 #
-# A full run mutates lib.ts + policy.ts + manifest.ts + journal.ts (~1,860
-# mutants, ~42 min). That is far too slow for the per-PR `ci.yml` job — the
+# A full run mutates lib.ts + policy.ts + manifest.ts + journal.ts (~3,000
+# mutants, about a third discarded by the TypeScript checker; ~64 min on a
+# GitHub runner). That is far too slow for the per-PR `ci.yml` job — the
 # original blocker that kept this manual since v0.x. So it runs here instead:
 #
 #   - weekly on a schedule (catches mutation-score drift on main), and
@@ -30,9 +31,10 @@ jobs:
   mutation:
     name: Stryker mutation score
     runs-on: ubuntu-latest
-    # Generous ceiling over the observed ~42 min so a cold runner doesn't
-    # false-fail; the break threshold is the real gate, not wall-clock.
-    timeout-minutes: 75
+    # Ceiling over the observed 63.6 min with the TypeScript checker on
+    # (run 47732671397, ccsc-o94) so a cold runner or a growing mutant count
+    # doesn't false-fail; the break threshold is the real gate, not wall-clock.
+    timeout-minutes: 120
     permissions:
       contents: read
 

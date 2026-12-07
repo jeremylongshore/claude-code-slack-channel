@@ -114,6 +114,28 @@ the four modules grew between June and December.
 | `policy.ts` | 546 | 493 | 0 | 53 | **90.29%** | +0.51pp |
 | **All files** | **2 978** | **2 599** | **12** | **367** | **87.68%** | **+0.96pp** |
 
+### CI-validated run with the TypeScript checker (2026-12-07, run `47732671397`)
+
+The experiment for `ccsc-o94`: the same code as the 2026-12-06 run (`352f59e`)
+with `checkers: ['typescript']`. **Result: PASS**, overall **85.53%**, in
+**63.6 minutes**. The checker discarded **1 015** mutants as compile errors
+before any test ran: they were edits that do not typecheck, which the
+previous runs counted as killed when a test happened to fail on them.
+Scores against the remaining 1 963 valid mutants:
+
+| File | Valid mutants | Killed | Timed out | Survived | Compile errors | Score (checker) | vs 2026-12-06 (no checker) |
+|---|---|---|---|---|---|---|---|
+| `journal.ts` | 391 | 323 | 3 | 65 | 263 | **83.38%** | −3.47pp |
+| `lib.ts` | 1 061 | 886 | 6 | 169 | 504 | **84.07%** | −2.45pp |
+| `manifest.ts` | 145 | 134 | 0 | 11 | 68 | **92.41%** | +0.39pp |
+| `policy.ts` | 366 | 327 | 0 | 39 | 180 | **89.34%** | −0.95pp |
+| **All files** | **1 963** | **1 670** | **9** | **284** | **1 015** | **85.53%** | **−2.15pp** |
+
+The lower score is the honest one: it is measured only over mutants a real
+edit could produce. The survivor counts fell too (367 to 284). The checker
+stays on from this run, and this table is the baseline. The run time roughly
+doubled, so the workflow's `timeout-minutes` went from 75 to 120.
+
 `manifest.ts` leads at 92.06% — Epic 31-B's Zod schema + strict subset validation produces easily-killable mutants. `journal.ts` second at 87.76%. `lib.ts` at 84.78% matches the post-y4e intermediate run within noise. `policy.ts` is the outlier at 78.00% — below `high` but above `low: 60`. The surviving mutants cluster on error-string literals inside `detectShadowing` / `detectBroadAutoApprove` warnings — the behavior (warn on shadow / footgun) is fully exercised, but the exact warning text isn't asserted bit-for-bit.
 
 **Follow-up:** strengthening `policy.ts` warning-message assertions is a reasonable P3 follow-up — the primitive is exercised, the text isn't. Not urgent; the mutation score is above the `low` threshold and the behavior coverage is strong.
@@ -159,6 +181,8 @@ Wiring Stryker as a CI gate requires:
 
 ## Known limitations in this config
 
+- **Superseded 2026-12-07 (`ccsc-o94`): the checker is on.** The note below
+  explains why it was off until then.
 - **`checkers: []`** — the TypeScript checker was configured initially
   (`@stryker-mutator/typescript-checker`) but `tsconfig.json`'s `include`
   only lists `['server.ts', 'lib.ts', 'server.test.ts']`. The checker refuses
