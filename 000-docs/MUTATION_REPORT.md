@@ -136,6 +136,28 @@ edit could produce. The survivor counts fell too (367 to 284). The checker
 stays on from this run, and this table is the baseline. The run time roughly
 doubled, so the workflow's `timeout-minutes` went from 75 to 120.
 
+### CI-validated run on `main` with the checker (2026-12-07, run `47745791032`)
+
+The first scheduled-equivalent run on `main` after the backlog PRs landed:
+the dedup cap (#328), the activity budget (#330), long code blocks as
+snippets (#333) and the empty deny-by-omission set (#335), at `47fe2df`.
+**Result: PASS**, overall **86.39%**, in 65.5 minutes. The checker is on, so
+this compares like for like with the run above, and this table is the new
+baseline.
+
+| File | Valid mutants | Killed | Timed out | Survived | Compile errors | Score | vs run `47732671397` |
+|---|---|---|---|---|---|---|---|
+| `journal.ts` | 403 | 335 | 3 | 65 | 269 | **83.87%** | +0.49pp |
+| `lib.ts` | 1 176 | 985 | 15 | 176 | 570 | **85.03%** | +0.96pp |
+| `manifest.ts` | 145 | 134 | 0 | 11 | 68 | **92.41%** | ±0.00pp |
+| `policy.ts` | 451 | 407 | 0 | 44 | 209 | **90.24%** | +0.90pp |
+| **All files** | **2 175** | **1 861** | **18** | **296** | **1 116** | **86.39%** | **+0.86pp** |
+
+The valid-mutant count grew by 212, mostly in `lib.ts` (the dedup cap and
+the fenced-code splitter) and `policy.ts` (the activity-budget match field).
+The tests that shipped with those changes killed more than their share, so
+every file held or rose.
+
 `manifest.ts` leads at 92.06% — Epic 31-B's Zod schema + strict subset validation produces easily-killable mutants. `journal.ts` second at 87.76%. `lib.ts` at 84.78% matches the post-y4e intermediate run within noise. `policy.ts` is the outlier at 78.00% — below `high` but above `low: 60`. The surviving mutants cluster on error-string literals inside `detectShadowing` / `detectBroadAutoApprove` warnings — the behavior (warn on shadow / footgun) is fully exercised, but the exact warning text isn't asserted bit-for-bit.
 
 **Follow-up:** strengthening `policy.ts` warning-message assertions is a reasonable P3 follow-up — the primitive is exercised, the text isn't. Not urgent; the mutation score is above the `low` threshold and the behavior coverage is strong.
