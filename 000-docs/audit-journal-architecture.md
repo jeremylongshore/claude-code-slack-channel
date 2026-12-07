@@ -171,6 +171,7 @@ sequenceDiagram
     participant TAIL as Tail anchor<br/>(Epic 30-B)
 
     CALL->>WR: writeEvent(partial)
+    WR->>WR: validate, then drop undefined (JSON form)
     WR->>RED: redact(partial.input, partial.reason)
     RED-->>WR: partial' (tokens replaced with [REDACTED:kind])
     WR->>WR: partial'.seq  = ++seq
@@ -185,6 +186,22 @@ sequenceDiagram
     end
     WR-->>CALL: ok | error
 ```
+
+**Undefined fields are dropped before hashing (ccsc-9vxf).** Callers build
+events from optional values: `thread_ts` is `undefined` for a message outside
+a thread, `sessionKey` is `undefined` when no thread is active. The line on
+disk is `JSON.stringify` output, which already omits an `undefined` object
+member and writes an `undefined` array element as `null`. The writer applies
+exactly that transform to the whole write input right after validation, so
+the hashed form, the on-disk form and the verifier's recomputation are the
+same bytes. `canonicalJson` itself stays strict (functions, symbols, bigints
+and non-integer numbers still throw).
+
+Before this, `canonicalJson` threw on the `undefined`, the fire-and-forget
+`journalWrite()` logged the error to stderr, and the event never reached the
+log. From #94 (2026-04-19) until this fix, the journal was missing
+`gate.inbound.deliver` for every top-level message, and `gate.outbound.*` and
+`policy.*` records for permission requests made with no active thread.
 
 The writer is a single struct (`JournalWriter`) with a mutex around the
 increment-hash-write block. All callers serialize through it — the
@@ -917,6 +934,8 @@ Every 30-A PR is checked against these.
    both share the serializer.
 8. Rotation, when it arrives in 30-B, preserves chain continuity via
    a `system.reload` event whose `prevHash` ties files together.
+9. An `undefined` field never costs an event: the writer drops it the way
+   JSON serialisation does, before redaction and hashing (ccsc-9vxf).
 
 ---
 
