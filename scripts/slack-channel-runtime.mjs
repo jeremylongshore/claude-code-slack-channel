@@ -64973,6 +64973,9 @@ import { createHash as createHash2 } from "node:crypto";
 import { realpathSync as realpathSync2 } from "node:fs";
 import { resolve as resolve2, sep as sep2 } from "node:path";
 var PolicyTier = external_exports.enum(["default", "workspace", "user", "admin"]);
+var ACTIVITY_MAX_CALLS = 1e5;
+var ACTIVITY_MIN_WINDOW_MS = 1e3;
+var ACTIVITY_MAX_WINDOW_MS = 24 * 60 * 60 * 1e3;
 var MatchSpec = external_exports.object({
   tool: external_exports.string().min(1).optional(),
   pathPrefix: external_exports.string().min(1).optional(),
@@ -64980,9 +64983,13 @@ var MatchSpec = external_exports.object({
   thread_ts: external_exports.string().regex(/^\d+\.\d+$/).optional(),
   actor: external_exports.enum(["session_owner", "claude_process"]).optional(),
   argEquals: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+  minActivity: external_exports.object({
+    calls: external_exports.number().int().min(1).max(ACTIVITY_MAX_CALLS),
+    windowMs: external_exports.number().int().min(ACTIVITY_MIN_WINDOW_MS).max(ACTIVITY_MAX_WINDOW_MS)
+  }).strict().optional(),
   tier: PolicyTier.optional()
 }).refine(
-  (m) => m.tool !== void 0 || m.pathPrefix !== void 0 || m.channel !== void 0 || m.thread_ts !== void 0 || m.actor !== void 0 || m.argEquals !== void 0 && Object.keys(m.argEquals).length > 0,
+  (m) => m.minActivity !== void 0 || m.tool !== void 0 || m.pathPrefix !== void 0 || m.channel !== void 0 || m.thread_ts !== void 0 || m.actor !== void 0 || m.argEquals !== void 0 && Object.keys(m.argEquals).length > 0,
   { message: "match must constrain at least one field" }
 );
 function effectiveTier(rule) {
@@ -65036,6 +65043,46 @@ function approvalKey(ruleId, sessionKey) {
   return `${ruleId}:${sessionKey.channel}:${sessionKey.thread}`;
 }
 var DEFAULT_REQUIRE_AUTHORED_POLICY = /* @__PURE__ */ new Set(["upload_file"]);
+function activityKey(channel, tool) {
+  return tool === void 0 ? channel : `${channel}\0${tool}`;
+}
+function countActivity(timestamps, now, windowMs) {
+  if (timestamps === void 0) return 0;
+  let n = 0;
+  for (const at of timestamps) {
+    if (at > now - windowMs && at <= now) n++;
+  }
+  return n;
+}
+function activityMet(match, call, activity, now) {
+  const budget = match.minActivity;
+  if (budget === void 0) return true;
+  const key = activityKey(call.sessionKey.channel, match.tool);
+  return countActivity(activity?.get(key), now, budget.windowMs) >= budget.calls;
+}
+function recordActivity(store, rules, channel, tool, now) {
+  let maxWindowMs = 0;
+  let channelCap = 0;
+  let toolCap = 0;
+  for (const rule of rules) {
+    const budget = rule.match.minActivity;
+    if (budget === void 0) continue;
+    maxWindowMs = Math.max(maxWindowMs, budget.windowMs);
+    if (rule.match.tool === void 0) channelCap = Math.max(channelCap, budget.calls + 1);
+    else if (rule.match.tool === tool) toolCap = Math.max(toolCap, budget.calls + 1);
+  }
+  if (maxWindowMs === 0) {
+    store.clear();
+    return;
+  }
+  if (channelCap > 0) appendBounded(store, activityKey(channel), now, maxWindowMs, channelCap);
+  if (toolCap > 0) appendBounded(store, activityKey(channel, tool), now, maxWindowMs, toolCap);
+}
+function appendBounded(store, key, now, windowMs, cap) {
+  const kept = (store.get(key) ?? []).filter((at) => at > now - windowMs);
+  kept.push(now);
+  store.set(key, kept.slice(-cap));
+}
 var TIER_PRIORITY = ["admin", "user", "workspace", "default"];
 var INDETERMINATE_PREDICATE_REASON = "predicate unevaluable at gate \u2192 routed to human";
 var FAILSAFE_APPROVAL_TTL_MS = 5 * 60 * 1e3;
@@ -65046,7 +65093,7 @@ function evaluate(call, rules, now, opts = {}) {
   for (const tier of TIER_PRIORITY) {
     for (const rule of rules) {
       if (effectiveTier(rule) !== tier) continue;
-      const outcome = matchApplies(rule.match, call);
+      const outcome = matchApplies(rule.match, call, opts.activity, now);
       if (outcome === "no_match") continue;
       if (outcome === "indeterminate") {
         if (rule.effect === "auto_approve") continue;
@@ -65095,11 +65142,12 @@ function evaluate(call, rules, now, opts = {}) {
   }
   return { kind: "allow" };
 }
-function matchApplies(match, call) {
+function matchApplies(match, call, activity, now) {
   if (match.tool !== void 0 && match.tool !== call.tool) return "no_match";
   if (match.channel !== void 0 && match.channel !== call.sessionKey.channel) return "no_match";
   if (match.thread_ts !== void 0 && match.thread_ts !== call.sessionKey.thread) return "no_match";
   if (match.actor !== void 0 && match.actor !== call.actor) return "no_match";
+  if (!activityMet(match, call, activity, now)) return "no_match";
   const inputAvailable = call.inputAvailable ?? true;
   if (match.pathPrefix !== void 0) {
     if (!inputAvailable) return "indeterminate";
@@ -65188,6 +65236,11 @@ function matchSubsetOrEqual(outer, inner) {
   if (outer.channel !== void 0 && outer.channel !== inner.channel) return false;
   if (outer.thread_ts !== void 0 && outer.thread_ts !== inner.thread_ts) return false;
   if (outer.actor !== void 0 && outer.actor !== inner.actor) return false;
+  if (outer.minActivity !== void 0) {
+    if (inner.minActivity === void 0) return false;
+    if (outer.minActivity.calls > inner.minActivity.calls) return false;
+    if (outer.minActivity.windowMs < inner.minActivity.windowMs) return false;
+  }
   if (outer.pathPrefix !== void 0) {
     if (inner.pathPrefix === void 0) return false;
     if (inner.pathPrefix !== outer.pathPrefix && !inner.pathPrefix.startsWith(outer.pathPrefix + sep2)) {
@@ -66872,6 +66925,7 @@ function getAccess() {
 }
 var policyRules = loadPolicyRulesAtBoot();
 var policyApprovals = /* @__PURE__ */ new Map();
+var policyActivity = /* @__PURE__ */ new Map();
 var auditReceipts = /* @__PURE__ */ new Map();
 async function postAuditReceiptIfEnabled(client, accessSnapshot, channel, thread, tool) {
   const result = await buildAndPostAuditReceipt(
@@ -68127,9 +68181,12 @@ mcp.setNotificationHandler(
       sessionKey: { channel: targetChannel, thread: sessionThread },
       actor: "claude_process"
     };
-    const decision = evaluate(policyCall, policyRules, Date.now(), {
-      approvals: policyApprovals
+    const policyNow = Date.now();
+    const decision = evaluate(policyCall, policyRules, policyNow, {
+      approvals: policyApprovals,
+      activity: policyActivity
     });
+    recordActivity(policyActivity, policyRules, targetChannel, params.tool_name, policyNow);
     const route = decidePermissionRoute(decision);
     const policySessionKey = lastActiveThread !== void 0 ? { channel: targetChannel, thread: lastActiveThread } : void 0;
     const policyInput = {

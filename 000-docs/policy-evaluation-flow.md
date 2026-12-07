@@ -81,7 +81,7 @@ const MatchSpec = z.object({
   thread_ts:  z.string().optional(),        // Slack thread timestamp — schema-only in v0.5.x; Epic 29-B wires into evaluate()
   actor:      z.enum(['session_owner', 'claude_process']).optional(),
   argEquals:  z.record(z.string(), z.unknown()).optional(),
-  minActivity: z.object({ calls, windowMs }).optional(), // design (ccsc-ogq.2): see § Activity budget
+  minActivity: z.object({ calls, windowMs }).strict().optional(), // ccsc-ogq.2: see § Activity budget
 }).refine(hasAtLeastOneField, 'match must constrain at least one field')
 ```
 
@@ -564,14 +564,10 @@ moment of approval, not the moment of request.
 
 ## Activity budget (ccsc-ogq.2)
 
-**Status: design, not yet in code.** This section is the contract the
-implementation PR is reviewed against. Until that PR merges, the schema does
-not know `minActivity`, and `MatchSpec` strips unknown fields rather than
-rejecting them. A rule whose only field is `minActivity` fails to load
-("match must constrain at least one field"). A rule that also has `channel`,
-`tool` or another field **loads with the budget silently removed**, so it
-matches every call its other fields match. Do not author budget rules before
-the implementation ships.
+**Status: implemented.** `minActivity`, `activityKey()` and
+`recordActivity()` live in `policy.ts`; the permission relay in `server.ts`
+passes the store to `evaluate()` and records after every decision. Tests:
+`server.test.ts` § activity budget (ccsc-ogq.2).
 
 ### What it bounds, and what it cannot
 
@@ -778,7 +774,7 @@ Every 29-A PR is checked against these.
    (`pathPrefix`/`argEquals`) is **indeterminate**, never silently no-match:
    a `deny`/`require_approval` rule fails safe to `require`; an `auto_approve`
    rule is skipped. Never fail-open at the gate.
-10. (Design, ccsc-ogq.2.) `evaluate()` reads activity counts and never writes them. A missing
+10. (ccsc-ogq.2.) `evaluate()` reads activity counts and never writes them. A missing
     `activity` option or channel entry counts as zero, so `minActivity` rules
     cannot match and behaviour is unchanged.
 
