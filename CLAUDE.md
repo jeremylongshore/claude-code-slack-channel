@@ -62,10 +62,10 @@ What the gates do that their names don't tell you:
 
 ### Mutation testing
 
-Stryker mutates `lib.ts`, `policy.ts`, `manifest.ts` and `journal.ts`. Its test command names `server.test.ts`, `validation-migration.test.ts` and `features/`, and leaves out the two `slack-runtime*.test.ts` files on purpose: the bundle-rebuild test fails for any mutant of a bundled module, so it would count every mutant as killed. A new test file that should kill mutants has to be added to that command in `stryker.conf.mjs`. It runs in the `Mutation` workflow, weekly and on demand, and fails below an overall score of 80 (`thresholds.break` in `stryker.conf.mjs`):
+Stryker mutates `lib.ts`, `policy.ts`, `manifest.ts` and `journal.ts`. Its test command names `server.test.ts`, `validation-migration.test.ts` and `features/`, and leaves out the two `slack-runtime*.test.ts` files on purpose: the bundle-rebuild test fails for any mutant of a bundled module, so it would count every mutant as killed. A new test file that should kill mutants has to be added to that command in `stryker.conf.mjs`. It runs in the `Mutation` workflow, weekly and on demand, and fails below an overall score of 80 (`thresholds.break` in `stryker.conf.mjs`). The TypeScript checker is on (`ccsc-o94`), so mutants that do not typecheck are discarded as compile errors instead of being counted as killed:
 
 ```bash
-gh workflow run mutation.yml             # ~30 min on a GitHub runner
+gh workflow run mutation.yml             # ~64 min on a GitHub runner (TypeScript checker on)
 bunx stryker run                         # Local: ~42 min, and has been OOM-killed on a small box
 ```
 

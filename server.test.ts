@@ -20277,3 +20277,352 @@ describe('button-relay hardening details', () => {
     expect(NON_RETRYABLE_SLACK_ERRORS.has('invalid_blocks_format')).toBe(true)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Activity budget (ccsc-ogq.2) — policy-evaluation-flow.md § Activity budget
+// ---------------------------------------------------------------------------
+
+import {
+  ACTIVITY_MAX_CALLS,
+  ACTIVITY_MAX_WINDOW_MS,
+  ACTIVITY_MIN_WINDOW_MS,
+  activityKey,
+  type ToolCall as BudgetToolCall,
+  checkMonotonicity as checkMonotonicityDirect,
+  evaluate as evaluateDirect,
+  parsePolicyRules as parsePolicyRulesDirect,
+  recordActivity,
+} from './policy.ts'
+
+describe('activity budget (ccsc-ogq.2)', () => {
+  const HOUR = 3_600_000
+  const NOW = 10_000_000
+  const call = (tool = 'Bash', channel = 'C0BUDGET1'): BudgetToolCall => ({
+    tool,
+    input: {},
+    inputAvailable: false,
+    sessionKey: { channel, thread: '1.0' },
+    actor: 'claude_process',
+  })
+  const times = (n: number, at = NOW - 1): number[] => Array.from({ length: n }, () => at)
+  const hardSoft = () =>
+    parsePolicyRulesDirect([
+      {
+        id: 'budget-hard',
+        effect: 'deny',
+        reason: 'budget exhausted',
+        match: { minActivity: { calls: 100, windowMs: HOUR } },
+      },
+      {
+        id: 'budget-soft',
+        effect: 'require_approval',
+        match: { minActivity: { calls: 50, windowMs: HOUR } },
+      },
+    ])
+
+  describe('schema', () => {
+    test('minActivity alone satisfies the at-least-one-field check', () => {
+      const [rule] = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 1, windowMs: 1000 } },
+        },
+      ])
+      expect(rule!.match.minActivity).toEqual({ calls: 1, windowMs: 1000 })
+    })
+
+    test('accepts the bounds and rejects values outside them', () => {
+      const parse = (minActivity: unknown) => () =>
+        parsePolicyRulesDirect([{ id: 'b', effect: 'deny', reason: 'r', match: { minActivity } }])
+      expect(parse({ calls: ACTIVITY_MAX_CALLS, windowMs: ACTIVITY_MAX_WINDOW_MS })).not.toThrow()
+      expect(parse({ calls: 1, windowMs: ACTIVITY_MIN_WINDOW_MS })).not.toThrow()
+      expect(parse({ calls: 0, windowMs: 1000 })).toThrow()
+      expect(parse({ calls: ACTIVITY_MAX_CALLS + 1, windowMs: 1000 })).toThrow()
+      expect(parse({ calls: 1, windowMs: ACTIVITY_MIN_WINDOW_MS - 1 })).toThrow()
+      expect(parse({ calls: 1, windowMs: ACTIVITY_MAX_WINDOW_MS + 1 })).toThrow()
+      expect(parse({ calls: 1.5, windowMs: 1000 })).toThrow()
+      expect(parse({ calls: 1, windowMs: 1000.5 })).toThrow()
+      expect(parse({ calls: 1, windowMs: 1000, extra: true })).toThrow()
+      expect(parse({ calls: 1 })).toThrow()
+    })
+
+    test('the bounds are 100,000 calls and 1 s to 24 h', () => {
+      expect(ACTIVITY_MAX_CALLS).toBe(100_000)
+      expect(ACTIVITY_MIN_WINDOW_MS).toBe(1_000)
+      expect(ACTIVITY_MAX_WINDOW_MS).toBe(86_400_000)
+    })
+  })
+
+  describe('evaluate()', () => {
+    test('no activity option means no budget rule can match', () => {
+      expect(evaluateDirect(call(), hardSoft(), NOW)).toEqual({ kind: 'allow' })
+      expect(evaluateDirect(call(), hardSoft(), NOW, { activity: new Map() })).toEqual({
+        kind: 'allow',
+      })
+    })
+
+    test('below the soft limit allows; at the soft limit asks; at the hard limit denies', () => {
+      const at = (n: number) =>
+        evaluateDirect(call(), hardSoft(), NOW, {
+          activity: new Map([[activityKey('C0BUDGET1'), times(n)]]),
+        })
+      expect(at(49)).toEqual({ kind: 'allow' })
+      expect(at(50)).toMatchObject({ kind: 'require', rule: 'budget-soft' })
+      expect(at(99)).toMatchObject({ kind: 'require', rule: 'budget-soft' })
+      expect(at(100)).toEqual({ kind: 'deny', rule: 'budget-hard', reason: 'budget exhausted' })
+    })
+
+    test('an approval of the soft rule allows, and never overrides the hard deny', () => {
+      const approvals = new Map([
+        ['budget-soft:C0BUDGET1:1.0', { ttlExpires: NOW + 1000 }],
+        ['budget-hard:C0BUDGET1:1.0', { ttlExpires: NOW + 1000 }],
+      ])
+      const at = (n: number) =>
+        evaluateDirect(call(), hardSoft(), NOW, {
+          approvals,
+          activity: new Map([[activityKey('C0BUDGET1'), times(n)]]),
+        })
+      expect(at(60)).toEqual({ kind: 'allow', rule: 'budget-soft' })
+      expect(at(100)).toMatchObject({ kind: 'deny', rule: 'budget-hard' })
+    })
+
+    test('counts only timestamps in (now - windowMs, now]', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 2, windowMs: 1000 } },
+        },
+      ])
+      const decide = (ts: number[]) =>
+        evaluateDirect(call(), rules, NOW, { activity: new Map([[activityKey('C0BUDGET1'), ts]]) })
+          .kind
+      expect(decide([NOW, NOW - 999])).toBe('deny')
+      expect(decide([NOW, NOW - 1000])).toBe('allow') // the window's open end
+      expect(decide([NOW, NOW + 1])).toBe('allow') // a future stamp is not counted
+      expect(decide([NOW - 500, NOW - 500])).toBe('deny')
+    })
+
+    test('channels are counted separately', () => {
+      const activity = new Map([[activityKey('C0BUDGET1'), times(100)]])
+      expect(evaluateDirect(call('Bash', 'C0BUDGET1'), hardSoft(), NOW, { activity }).kind).toBe(
+        'deny',
+      )
+      expect(evaluateDirect(call('Bash', 'C0OTHER01'), hardSoft(), NOW, { activity }).kind).toBe(
+        'allow',
+      )
+    })
+
+    test('a tool budget counts and stops only that tool', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'bash-budget',
+          effect: 'deny',
+          reason: 'too much Bash',
+          match: { tool: 'Bash', minActivity: { calls: 3, windowMs: HOUR } },
+        },
+      ])
+      const channelOnly = new Map([[activityKey('C0BUDGET1'), times(10)]])
+      expect(evaluateDirect(call('Bash'), rules, NOW, { activity: channelOnly }).kind).toBe('allow')
+      const bash = new Map([[activityKey('C0BUDGET1', 'Bash'), times(3)]])
+      expect(evaluateDirect(call('Bash'), rules, NOW, { activity: bash }).kind).toBe('deny')
+      expect(evaluateDirect(call('Read'), rules, NOW, { activity: bash }).kind).toBe('allow')
+    })
+
+    test('activityKey separates the channel key from each tool key', () => {
+      expect(activityKey('C1')).toBe('C1')
+      expect(activityKey('C1', 'Bash')).toBe('C1\u0000Bash')
+      expect(activityKey('C1', 'Bash')).not.toBe(activityKey('C1Bash'))
+    })
+  })
+
+  describe('recordActivity()', () => {
+    test('with no budget rules the store is cleared and nothing is recorded', () => {
+      const store = new Map([['stale', [1]]])
+      const rules = parsePolicyRulesDirect([
+        { id: 'a', effect: 'auto_approve', match: { tool: 'Read' } },
+      ])
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW)
+      expect(store.size).toBe(0)
+    })
+
+    test('a channel-wide budget records under the channel key only', () => {
+      const store = new Map<string, number[]>()
+      recordActivity(store, hardSoft(), 'C0BUDGET1', 'Bash', NOW)
+      expect([...store.entries()]).toEqual([['C0BUDGET1', [NOW]]])
+    })
+
+    test('a tool budget records under that tool key only, and only for that tool', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'bash-budget',
+          effect: 'deny',
+          reason: 'r',
+          match: { tool: 'Bash', minActivity: { calls: 3, windowMs: HOUR } },
+        },
+      ])
+      const store = new Map<string, number[]>()
+      recordActivity(store, rules, 'C0BUDGET1', 'Read', NOW)
+      expect(store.size).toBe(0)
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW)
+      expect([...store.entries()]).toEqual([[activityKey('C0BUDGET1', 'Bash'), [NOW]]])
+    })
+
+    test('drops timestamps outside the longest window and caps at the largest calls + 1', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'short',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 2, windowMs: 1000 } },
+        },
+        {
+          id: 'long',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 3, windowMs: 5000 } },
+        },
+      ])
+      const store = new Map([['C0BUDGET1', [NOW - 5000, NOW - 4999, NOW - 10]]])
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW)
+      expect(store.get('C0BUDGET1')).toEqual([NOW - 4999, NOW - 10, NOW])
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW + 1)
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW + 2)
+      expect(store.get('C0BUDGET1')).toEqual([NOW - 10, NOW, NOW + 1, NOW + 2])
+    })
+
+    test('quiet channels lose their history once it leaves the window', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 5, windowMs: 1000 } },
+        },
+      ])
+      const store = new Map<string, number[]>()
+      recordActivity(store, rules, 'C0BUSY0001', 'Bash', NOW)
+      recordActivity(store, rules, 'C0QUIET001', 'Bash', NOW)
+      recordActivity(store, rules, 'C0QUIET002', 'Bash', NOW + 500)
+      expect([...store.keys()].sort()).toEqual(['C0BUSY0001', 'C0QUIET001', 'C0QUIET002'])
+      // Only the busy channel keeps talking; the others fall out of the window.
+      recordActivity(store, rules, 'C0BUSY0001', 'Bash', NOW + 1000)
+      expect([...store.keys()].sort()).toEqual(['C0BUSY0001', 'C0QUIET002'])
+      recordActivity(store, rules, 'C0BUSY0001', 'Bash', NOW + 1500)
+      expect([...store.entries()]).toEqual([['C0BUSY0001', [NOW + 1000, NOW + 1500]]])
+    })
+
+    test('a budget scoped to one channel records nothing for other channels', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { channel: 'C0BUDGET1', minActivity: { calls: 5, windowMs: HOUR } },
+        },
+      ])
+      const store = new Map<string, number[]>()
+      recordActivity(store, rules, 'C0OTHER01', 'Bash', NOW)
+      expect(store.size).toBe(0)
+      recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW)
+      expect([...store.entries()]).toEqual([['C0BUDGET1', [NOW]]])
+    })
+
+    test('record then evaluate: the request after the budget is denied', () => {
+      const rules = parsePolicyRulesDirect([
+        {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { minActivity: { calls: 3, windowMs: HOUR } },
+        },
+      ])
+      const store = new Map<string, number[]>()
+      const kinds: string[] = []
+      for (let i = 0; i < 5; i++) {
+        kinds.push(evaluateDirect(call(), rules, NOW + i, { activity: store }).kind)
+        recordActivity(store, rules, 'C0BUDGET1', 'Bash', NOW + i)
+      }
+      expect(kinds).toEqual(['allow', 'allow', 'allow', 'deny', 'deny'])
+    })
+  })
+
+  describe('linters', () => {
+    const budget = (id: string, calls: number, windowMs: number, extra: object = {}) => ({
+      id,
+      effect: 'deny',
+      reason: 'r',
+      match: { minActivity: { calls, windowMs }, ...extra },
+    })
+
+    test('soft listed above hard shadows the hard limit', () => {
+      const rules = parsePolicyRulesDirect([
+        { ...budget('soft', 50, HOUR), effect: 'require_approval', reason: undefined },
+        budget('hard', 100, HOUR),
+      ])
+      expect(detectShadowingDirect(rules).map((w) => [w.later, w.earlier])).toEqual([
+        ['hard', 'soft'],
+      ])
+      expect(detectShadowingDirect(hardSoft())).toEqual([])
+    })
+
+    test('a budget covers a later one only when it is at least as loose', () => {
+      const shadows = (a: object, b: object) =>
+        detectShadowingDirect(parsePolicyRulesDirect([a, b])).length
+      expect(shadows(budget('a', 10, HOUR), budget('b', 10, HOUR))).toBe(1)
+      expect(shadows(budget('a', 10, HOUR), budget('b', 9, HOUR))).toBe(0) // earlier tighter on calls
+      expect(shadows(budget('a', 10, HOUR), budget('b', 10, HOUR + 1))).toBe(0) // earlier window shorter
+      expect(shadows(budget('a', 10, HOUR), budget('b', 20, HOUR - 1))).toBe(1)
+      // An unbudgeted rule covers a budgeted one; a budgeted one never covers an unbudgeted one.
+      expect(
+        shadows(
+          { id: 'a', effect: 'deny', reason: 'r', match: { tool: 'Bash' } },
+          budget('b', 5, HOUR, { tool: 'Bash' }),
+        ),
+      ).toBe(1)
+      expect(
+        shadows(budget('a', 5, HOUR, { tool: 'Bash' }), {
+          id: 'b',
+          effect: 'deny',
+          reason: 'r',
+          match: { tool: 'Bash' },
+        }),
+      ).toBe(0)
+    })
+
+    test('monotonicity: an unbudgeted deny refuses a new budgeted auto_approve, not the reverse', () => {
+      const unbudgetedDeny = parsePolicyRulesDirect([
+        { id: 'deny-bash', effect: 'deny', reason: 'r', match: { tool: 'Bash' } },
+      ])
+      const budgetedAllow = parsePolicyRulesDirect([
+        { id: 'deny-bash', effect: 'deny', reason: 'r', match: { tool: 'Bash' } },
+        {
+          id: 'allow-bash',
+          effect: 'auto_approve',
+          match: { tool: 'Bash', minActivity: { calls: 5, windowMs: HOUR } },
+        },
+      ])
+      expect(checkMonotonicityDirect(unbudgetedDeny, budgetedAllow).map((v) => v.newRule)).toEqual([
+        'allow-bash',
+      ])
+      const budgetedDeny = parsePolicyRulesDirect([budget('deny-bash', 5, HOUR, { tool: 'Bash' })])
+      const plainAllow = parsePolicyRulesDirect([
+        budget('deny-bash', 5, HOUR, { tool: 'Bash' }),
+        { id: 'allow-bash', effect: 'auto_approve', match: { tool: 'Bash' } },
+      ])
+      expect(checkMonotonicityDirect(budgetedDeny, plainAllow)).toEqual([])
+    })
+
+    test('a budget never makes two matches disjoint', () => {
+      expect(
+        matchesIntersect(
+          { tool: 'Bash', minActivity: { calls: 1, windowMs: 1000 } },
+          { tool: 'Bash', minActivity: { calls: 500, windowMs: HOUR } },
+        ),
+      ).toBe(true)
+    })
+  })
+})
