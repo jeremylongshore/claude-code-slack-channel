@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`tsx` is no longer a dependency, and the npm `bin` entries run the bundle.** Since #308 the plugin launches the committed `scripts/slack-channel-runtime.mjs`, so nothing at runtime used `tsx`; it is removed from `package.json` and `bun.lock` (with its optional `fsevents`). Both `bin` entries now point at the bundle instead of `server.ts` (`ccsc-ogv`).
+- **The runtime bundle builder rejects more.** Any module load left in the output (`require`, `__require`, `import()`, static `import`/`export … from`) must name a Node builtin; before, a literal load that esbuild did not recognise as one (for example a dependency's own `__require('x')`) passed and would have searched ancestor `node_modules` folders at runtime. `tsconfig.json` is now a hashed provenance input. A new test drives two direct messages through the bundled server over an in-memory Socket Mode link and checks that the gate drops the unlisted sender (journaled as `gate.inbound.drop`) and delivers the allowlisted one (`ccsc-wm8`).
+
 - **Marketplace tracking metadata in `.mcp.json`** (#305, marketplace `claude-mo10.1`): the server entry now declares `type: "stdio"`, an explicit empty `env`, a description, `version` 0.1.0 (the identity the server reports over MCP) and `enabled: true`. Claude Code ignores these tracking fields; the command and arguments are unchanged.
 
 - **Vendored audit harness 1.4.0** (#290): `.audit-harness/` moves to `intent-audit-harness` v1.4.0, which adds a pre-push worktree runner and more test-bias patterns and fixes a `bias-count` pipefail bug. The bump kept the repo's narrower pin manifest; the harness's wider pin set was adopted later under `ccsc-6ph.2`.

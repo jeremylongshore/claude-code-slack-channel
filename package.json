@@ -4,8 +4,8 @@
   "description": "Slack channel for Claude Code — two-way chat via Socket Mode",
   "type": "module",
   "bin": {
-    "claude-code-slack-channel": "./server.ts",
-    "claude-channel-slack": "./server.ts"
+    "claude-code-slack-channel": "./scripts/slack-channel-runtime.mjs",
+    "claude-channel-slack": "./scripts/slack-channel-runtime.mjs"
   },
   "scripts": {
     "start": "bun install --frozen-lockfile --no-summary && bun server.ts",
@@ -20,7 +20,6 @@
     "@modelcontextprotocol/sdk": "1.32.1",
     "@slack/socket-mode": "2.0.6",
     "@slack/web-api": "7.15.2",
-    "tsx": "^4.22.4",
     "zod": "4.6.6"
   },
   "overrides": {

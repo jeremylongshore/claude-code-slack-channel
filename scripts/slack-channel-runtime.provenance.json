@@ -585,7 +585,7 @@
       "sha256": "51e3a2245cabd0836d32b9b0e181bc19c8f2956ef4bfc9ec647ae71149c9f1ff"
     },
     "bun.lock": {
-      "sha256": "392ae36d243eb42b2578bdbc2a1536e777f0c73414c220fdf1e25b73da90d595"
+      "sha256": "a5a034b897d882096f866d9447fb39160ca01963f7c2cea53b381e278477bb73"
     },
     "crypto.ts": {
       "sha256": "cdb04588505d0ecfe724a8992b8a107d4f1487a85b865b46fadabce1e343bd4a"
@@ -2133,7 +2133,7 @@
       "sha256": "292d8e50c0a25d719703b986d864b0e6da0cdd859f420cc8b6107fa6bafc7747"
     },
     "package.json": {
-      "sha256": "75133cf767866473b2a6cac99bb4c317517c9fdbd668585142fa1a2b32ba2dfe"
+      "sha256": "0d7e03634d21a611442a1cf50ebb272d47f04e826def70ea9b97e32c6d9da062"
     },
     "peer-bot-rate-limit.ts": {
       "sha256": "e8fac0ac973cec567d4fcd5f6fe8c72406d459cd4b57ad0de20187eb64a5b0ca"
@@ -2145,7 +2145,7 @@
       "sha256": "9b231cd974b0ab1797763c040b985ee1b4f90b6491115ae3a2dbde510b1f7448"
     },
     "scripts/build-runtime.mjs": {
-      "sha256": "dd48109ee03bf7595ca1e1f64c59406e2eb861679b3b9a63a9a71bf04ef81e2e"
+      "sha256": "e8cb470d10c338776f4b668c0bb95f7daddda74337c0710389d772ee6750e899"
     },
     "server.ts": {
       "sha256": "414b181af25be831169685b2bc42d04fdd94167880ea325248cbdd171b0fe032"
@@ -2158,6 +2158,9 @@
     },
     "supervisor.ts": {
       "sha256": "9f81f3f4c63f2880d342bc4c651e4e5b705fd96e60c19588835c37e895957b64"
+    },
+    "tsconfig.json": {
+      "sha256": "b6e0c50cea213e97d50b8676ec64e824a045193a6fa291c96a2b42bcf9628dca"
     }
   },
   "artifacts": {
