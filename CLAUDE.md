@@ -19,7 +19,7 @@ Slack messages become model input, so the whole codebase is a prompt-injection b
 ### Everyday
 
 ```bash
-bun install                              # Install deps. Runs no lifecycle scripts.
+bun install                              # Install deps. This package defines no lifecycle scripts.
 bun run hooks:install                    # One-time: install the husky git hooks (see below)
 bun run typecheck                        # tsc --noEmit, strict
 bun test                                 # Full suite: ~1,400 tests across seven files; needs Docker (see Tests), about two minutes

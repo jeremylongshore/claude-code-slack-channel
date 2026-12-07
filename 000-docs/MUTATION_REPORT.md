@@ -97,6 +97,23 @@ the original 78.00% baseline target and the `high: 80` threshold. Overall rose
 are unchanged (the tests only touched `policy.ts` coverage; mutant counts on those
 files match the prior run exactly).
 
+### CI-validated run (2026-12-06, GitHub runner — PR #308 head `7dac34e`)
+
+`Mutation` workflow run `47672893678` on the self-contained runtime branch
+(merged as `352f59e`), the first run after `stryker.conf.mjs` named its test
+files (`./server.test.ts ./validation-migration.test.ts ./features/`) so the
+two `slack-runtime*.test.ts` files stay out. **Result: PASS**, overall
+**87.68%**, in 28 minutes. The mutant count grew from 2 020 to 2 978 because
+the four modules grew between June and December.
+
+| File | Mutants | Killed | Timed out | Survived | Score (CI 2026-12-06) | vs CI 2026-06-01 |
+|---|---|---|---|---|---|---|
+| `journal.ts` | 654 | 565 | 3 | 86 | **86.85%** | +1.59pp |
+| `lib.ts` | 1 565 | 1 345 | 9 | 211 | **86.52%** | +1.51pp |
+| `manifest.ts` | 213 | 196 | 0 | 17 | **92.02%** | ±0.00pp |
+| `policy.ts` | 546 | 493 | 0 | 53 | **90.29%** | +0.51pp |
+| **All files** | **2 978** | **2 599** | **12** | **367** | **87.68%** | **+0.96pp** |
+
 `manifest.ts` leads at 92.06% — Epic 31-B's Zod schema + strict subset validation produces easily-killable mutants. `journal.ts` second at 87.76%. `lib.ts` at 84.78% matches the post-y4e intermediate run within noise. `policy.ts` is the outlier at 78.00% — below `high` but above `low: 60`. The surviving mutants cluster on error-string literals inside `detectShadowing` / `detectBroadAutoApprove` warnings — the behavior (warn on shadow / footgun) is fully exercised, but the exact warning text isn't asserted bit-for-bit.
 
 **Follow-up:** strengthening `policy.ts` warning-message assertions is a reasonable P3 follow-up — the primitive is exercised, the text isn't. Not urgent; the mutation score is above the `low` threshold and the behavior coverage is strong.
@@ -117,7 +134,12 @@ running 913 individual mutant test passes at ~1 test per mutant.
 
 HTML report is written to `reports/mutation/mutation.html` (gitignored).
 
-## Not wired into CI
+## Not wired into CI (superseded)
+
+> **Superseded by `ccsc-0mn`.** The scheduled and on-demand `Mutation` workflow
+> (`.github/workflows/mutation.yml`) runs Stryker with `thresholds.break: 80`
+> and fails below it. It does not run on pull requests. The text below is the
+> April 2026 reasoning, kept for history.
 
 **By design.** Running Stryker in CI would add ~10 min to every PR build. That
 is not a price this repo is willing to pay today. The run is **manual per
