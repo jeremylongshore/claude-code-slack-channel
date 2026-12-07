@@ -245,7 +245,7 @@ The loader runs three checks at boot; all are warn-not-block except parse errors
 
 ```ts
 type MatchSpec = {
-  tool?:       string              // exact MCP tool name, e.g. "upload_file"
+  tool?:       string              // exact tool name as Claude Code sends it, e.g. "Bash", "Write" or "mcp__<server>__<tool>"
   pathPrefix?: string              // canonicalized via realpath before compare (CWE-22 safe)
   channel?:    string              // Slack channel ID, ^[CD][A-Z0-9]+$
   actor?:      'session_owner' | 'claude_process'
@@ -276,8 +276,8 @@ type MatchSpec = {
 
 When no rule matches:
 
-- **Deny** — if the tool is in the `requireAuthoredPolicy` set (`['upload_file']` by default; grows as dangerous tools are added). Decision: `{ kind: 'deny', rule: 'default', reason: 'no policy authored for …' }`.
-- **Allow** — otherwise. Decision: `{ kind: 'allow' }` (no `rule` field, since no rule matched).
+- **Deny** — if the tool is in the `requireAuthoredPolicy` set. **That set is empty in production**, so this branch never fires from the permission relay; it exists for callers of `evaluate()` that pass their own set. Decision: `{ kind: 'deny', rule: 'default', reason: 'no policy authored for …' }`.
+- **Allow** — otherwise. Decision: `{ kind: 'allow' }` (no `rule` field, since no rule matched). The permission relay sends this to a human approver in Slack; it never auto-approves. To block a tool outright, author a `deny` rule for it.
 
 The evaluator is a **veto layer**, not the sole gate. Even an allowed decision still flows through `assertOutboundAllowed` and `assertSendable` downstream — the policy engine is additional authorization, never sole authorization.
 
@@ -305,7 +305,7 @@ Policies live under the top-level `policy` key in `access.json` (same file as `d
 }
 ```
 
-A missing or empty `policy` field means "no authored rules" and is **not** an error — the evaluator applies defaults (allow most tools, deny tools in `requireAuthoredPolicy` like `upload_file`). This is the first-install path.
+A missing or empty `policy` field means "no authored rules" and is **not** an error — the evaluator applies its default (no rule matched, so every permission request goes to a human approver in Slack). This is the first-install path.
 
 **Hot reload is intentionally not supported** (see `000-docs/v0.6.0-release-plan.md` §R3). Operators restart the server to apply new rules. The `checkMonotonicity()` invariant is reserved for a future hot-reload path; landing one now would require a signal handler and a drain-in-flight-approvals protocol that v0.6.0 deliberately defers.
 

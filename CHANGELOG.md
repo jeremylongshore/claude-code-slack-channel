@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The policy engine's production deny-by-omission set is now empty** (`ccsc-7l4`). `DEFAULT_REQUIRE_AUTHORED_POLICY` held one name, `upload_file`, a tool that never reaches `evaluate()`: its only production caller is the permission relay, which sees Claude Code tool names such as `Bash` or `mcp__<server>__<tool>`. Behaviour does not change. An unmatched permission request still goes to a human approver in Slack, which is the fallback the set would have replaced with a deny no human could override. Callers can still pass their own set in `EvaluateOptions.requireAuthoredPolicy`, and operators block a tool outright with an authored `deny` rule. `ACCESS.md` and `policy-evaluation-flow.md` now say so, and `ACCESS.md`'s `tool` field example names real tools.
+
 ## [0.13.0] - 2026-12-07
 
 ### Added
