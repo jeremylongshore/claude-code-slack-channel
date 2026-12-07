@@ -229,8 +229,11 @@ The three security-critical gates already live in `lib.ts`:
 - **Inbound gate** (`gate()`): drops every message that is not explicitly allowed
   before it reaches MCP. Bot messages are dropped by default; per-channel
   `allowBotIds` opts specific peer bots in.
-- **Outbound gate** (`assertOutboundAllowed()`): restricts `reply` and
-  `upload_file` to channels that previously passed the inbound gate.
+- **Outbound gate** (`assertOutboundAllowed()`): restricts every tool that
+  reads or writes a Slack conversation (`reply`, `react`, `edit_message`,
+  `fetch_messages`, `download_attachment`, `read_peer_manifests`) to threads
+  that previously passed the inbound gate. Files leave only as attachments on
+  `reply`; there is no separate upload tool.
 - **File-exfil guard** (`assertSendable()`): blocks sending files from the state
   directory (`.env`, `access.json`, etc.).
 
@@ -258,7 +261,7 @@ New components never widen the trust boundary; they layer inside it.
    self-echo filters; ungated events are dropped and logged to the journal.
 3. For delivered events, `server.ts` loads/creates the **session** keyed by
    `(channel, thread_ts)`, then emits an MCP notification to the Claude process.
-4. Claude composes a tool call (e.g., `reply`, `upload_file`, or a file edit).
+4. Claude composes a tool call (e.g., `reply`, optionally with file attachments, or a file edit).
 5. The **policy evaluator** inspects the call against authored rules and the
    current session state, returning a decision of kind `allow`, `deny` or
    `require` (`require` is what a rule with the `require_approval` effect

@@ -15,10 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
+      # The marketplace repository was renamed; the old name answers a POST
+      # with 301 and no dispatch. --fail-with-body turns any non-2xx answer
+      # (a redirect, a dead token) into a failed job instead of a green one.
       - name: Trigger marketplace sync
         run: |
-          curl -sS -X POST \
+          curl -sS --fail-with-body -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${{ secrets.MARKETPLACE_SYNC_TOKEN }}" \
-            https://api.github.com/repos/jeremylongshore/claude-code-plugins-plus-skills/dispatches \
+            https://api.github.com/repos/jeremylongshore/tons-of-skills-marketplace/dispatches \
             -d '{"event_type":"external-plugin-sync","client_payload":{"source":"slack-channel"}}'
