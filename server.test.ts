@@ -20757,3 +20757,54 @@ describe('activity budget (ccsc-ogq.2)', () => {
     })
   })
 })
+
+// ---------------------------------------------------------------------------
+// scripts/policy-validate.ts — the `policy` skill's validator (ccsc-26pe)
+// ---------------------------------------------------------------------------
+
+describe('policy-validate.ts reports what the server warns about at boot (ccsc-26pe)', () => {
+  function validate(rules: unknown): Record<string, unknown> {
+    const run = Bun.spawnSync([process.execPath, 'scripts/policy-validate.ts', '--stdin'], {
+      cwd: import.meta.dir,
+      stdin: Buffer.from(JSON.stringify(rules)),
+    })
+    return JSON.parse(run.stdout.toString()) as Record<string, unknown>
+  }
+
+  test('a rule with pathPrefix or argEquals is named as unenforceable, with its effective behaviour', () => {
+    const out = validate([
+      { id: 'read-docs', effect: 'auto_approve', match: { tool: 'Read', pathPrefix: '/tmp' } },
+      {
+        id: 'no-pdf',
+        effect: 'deny',
+        reason: 'no',
+        match: { tool: 'Write', argEquals: { mimeType: 'application/pdf' } },
+      },
+    ])
+    expect(out.ok).toBe(true)
+    const unenforceable = out.unenforceable as Array<{
+      ruleId: string
+      predicates: string[]
+      message: string
+    }>
+    expect(unenforceable.map((w) => [w.ruleId, w.predicates])).toEqual([
+      ['read-docs', ['pathPrefix']],
+      ['no-pdf', ['argEquals']],
+    ])
+    expect(unenforceable[0]!.message).toMatch(/SKIPPED/)
+    expect(unenforceable[1]!.message).toMatch(/FAILS SAFE to human approval/)
+  })
+
+  test('rules on tool, channel, actor and minActivity carry no unenforceable warning', () => {
+    const out = validate([
+      { id: 'docs-reads', effect: 'auto_approve', match: { tool: 'Read', channel: 'C0123456789' } },
+      {
+        id: 'budget',
+        effect: 'deny',
+        reason: 'budget',
+        match: { actor: 'claude_process', minActivity: { calls: 5, windowMs: 60000 } },
+      },
+    ])
+    expect(out).toMatchObject({ ok: true, count: 2, unenforceable: [] })
+  })
+})

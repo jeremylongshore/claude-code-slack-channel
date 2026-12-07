@@ -802,6 +802,15 @@ example is a legal input to `parsePolicyRules` and produces the
 decisions shown. Operators can paste these into a test harness to
 verify local changes behave as expected.
 
+> **These illustrate the engine, not production rules** (`ccsc-26pe`).
+> They call `evaluate()` with structured input, and tool names such as
+> `upload_file` are stand-ins. The production caller is the permission
+> relay: it sees Claude Code tool names (`Bash`, `Read`, `Write`,
+> `mcp__<server>__<tool>`) and no arguments, so `pathPrefix` and
+> `argEquals` behave as § Input-unavailable fail-safe describes, not as
+> the tables below show. For rules to paste into `access.json`, use the
+> examples in `ACCESS.md` and the `policy` skill.
+
 ### Example 1 — Allow replies, gate every upload
 
 The smallest policy set that changes default behavior. `reply` is not
