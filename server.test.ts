@@ -10184,6 +10184,12 @@ describe('JournalWriter undefined fields (ccsc-9vxf)', () => {
     // toEqual ignores undefined members; the serialised form proves they are gone.
     expect(JSON.stringify(dropUndefined(value))).toBe(JSON.stringify(expected))
     expect(Object.keys(dropUndefined(value) as object)).toEqual(['kept', 'nested', 'list'])
+    // An own __proto__ field (JSON.parse makes one) survives as data.
+    const parsed = JSON.parse('{"__proto__":"keep","x":1,"gone":null}') as Record<string, unknown>
+    const kept = dropUndefined(parsed) as Record<string, unknown>
+    expect(Object.keys(kept)).toEqual(['__proto__', 'x', 'gone'])
+    expect(JSON.stringify(kept)).toBe('{"__proto__":"keep","x":1,"gone":null}')
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype)
     expect(dropUndefined('s')).toBe('s')
     expect(dropUndefined(null)).toBe(null)
     expect(dropUndefined(7)).toBe(7)

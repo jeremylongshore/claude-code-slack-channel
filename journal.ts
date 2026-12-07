@@ -937,11 +937,14 @@ export function dropUndefined(value: unknown): unknown {
     return value.map((item) => (item === undefined ? null : dropUndefined(item)))
   }
   if (isRecord(value)) {
-    const out: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value)) {
-      if (item !== undefined) out[key] = dropUndefined(item)
-    }
-    return out
+    // Object.fromEntries defines own properties. Plain assignment into `{}`
+    // would hit the inherited `__proto__` setter and lose an own
+    // `__proto__` field that JSON.parse can produce.
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, item]) => item !== undefined)
+        .map(([key, item]) => [key, dropUndefined(item)]),
+    )
   }
   return value
 }

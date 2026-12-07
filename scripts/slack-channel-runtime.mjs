@@ -63237,11 +63237,9 @@ function dropUndefined(value) {
     return value.map((item) => item === void 0 ? null : dropUndefined(item));
   }
   if (isRecord(value)) {
-    const out = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (item !== void 0) out[key] = dropUndefined(item);
-    }
-    return out;
+    return Object.fromEntries(
+      Object.entries(value).filter(([, item]) => item !== void 0).map(([key, item]) => [key, dropUndefined(item)])
+    );
   }
   return value;
 }
