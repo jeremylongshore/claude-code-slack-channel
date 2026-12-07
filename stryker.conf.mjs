@@ -38,13 +38,13 @@ export default {
     // mutant. A new test file that should kill mutants must be added here.
     command: 'bun test --timeout 15000 ./server.test.ts ./validation-migration.test.ts ./features/',
   },
-  // TS checker off. It was first disabled because tsconfig.json 'include'
-  // was too narrow for the checker to watch manifest.ts and policy.ts.
-  // 'include' now covers every root *.ts (ccsc-6ph.3), so that reason is
-  // gone; turning the checker on would move the scores and the run time and
-  // is a separate decision (ccsc-o94). Without it, mutants that produce
-  // type errors run anyway and are killed by the test suite instead.
-  checkers: [],
+  // TS checker on (ccsc-o94). Mutants that do not typecheck are discarded
+  // as compile errors before any test runs, so the score measures only
+  // mutants a real edit could produce. tsconfig.json 'include' covers every
+  // root *.ts (ccsc-6ph.3), which the checker needs to see all four
+  // mutated modules.
+  checkers: ['typescript'],
+  tsconfigFile: 'tsconfig.json',
   coverageAnalysis: 'off',
   // `json` emits a compact machine-readable reports/mutation/mutation.json
   // (the `html` report embeds the full viewer bundle → ~230 MB, which OOMs
