@@ -1,4 +1,4 @@
-# claude-code-slack-channel v0.12.0
+# claude-code-slack-channel v0.13.0
 
 The package name is `claude-code-slack-channel`, matching this repository. Both
 `claude-code-slack-channel` and the legacy `claude-channel-slack` executable name
@@ -23,7 +23,7 @@ The Slack-native governance substrate for Claude Code — the kernel other gover
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/U5S225PTME)
 
-**Links:** [Roadmap & Scope](ROADMAP.md) · [Gist One-Pager](https://gist.github.com/jeremylongshore/2bef9c630d4269d2858a666ae75fca53) · [GitHub Pages](https://jeremylongshore.github.io/claude-code-slack-channel/) · [Release Notes](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.12.0) · [Paid setup and support](#commercial-setup-and-support)
+**Links:** [Roadmap & Scope](ROADMAP.md) · [Gist One-Pager](https://gist.github.com/jeremylongshore/2bef9c630d4269d2858a666ae75fca53) · [GitHub Pages](https://jeremylongshore.github.io/claude-code-slack-channel/) · [Release Notes](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.13.0) · [Paid setup and support](#commercial-setup-and-support)
 
 > **Research Preview** — Channels require a current Claude Code build and
 > Anthropic authentication through either `claude.ai` or a Console API key.
