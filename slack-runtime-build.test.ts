@@ -102,6 +102,25 @@ describe('deterministic runtime distribution', () => {
     }
   }, 20000)
 
+  // ccsc-wm8: esbuild does not treat a call to an unbound __require as a
+  // module load, so it neither bundles it nor lists it as an external. Only
+  // the output scan catches it; without that scan this build succeeded.
+  test('rejects a literal non-builtin load that esbuild left in the output', () => {
+    const path = join(buildCopy, 'server.ts')
+    const original = readFileSync(path, 'utf8')
+    try {
+      writeFileSync(
+        path,
+        `${original}\nif (process.env.CCSC_NEVER) __require('ccsc-missing-package');\n`,
+      )
+      const result = build()
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain('Non-builtin module load')
+    } finally {
+      writeFileSync(path, original)
+    }
+  }, 20000)
+
   test('rejects an external that is not a real Node builtin', () => {
     const path = join(buildCopy, 'server.ts')
     const original = readFileSync(path, 'utf8')
@@ -118,6 +137,7 @@ describe('deterministic runtime distribution', () => {
   test('records consumed JSON assets and the complete license receipts', () => {
     const p = JSON.parse(readFileSync(join(root, `${stem}.provenance.json`), 'utf8'))
     expect(p.externals).toContain('node:module') // The generated banner is outside esbuild's metafile.
+    expect(Object.keys(p.inputs)).toContain('tsconfig.json') // It shapes the TypeScript transform.
     expect(Object.keys(p.inputs).some((path) => path.endsWith('mime-db/db.json'))).toBe(true)
     for (const path of Object.keys(p.inputs)) {
       expect(p.inputs[path].sha256).toBe(
