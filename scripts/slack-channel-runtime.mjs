@@ -63141,7 +63141,8 @@ var JournalWriter = class _JournalWriter {
       hash: true
     });
     WriteInputShape.parse(input2);
-    const redactedInput = redactEventFields(input2);
+    const definedInput = dropUndefined(input2);
+    const redactedInput = redactEventFields(definedInput);
     const truncatedInput = truncateEventFields(redactedInput);
     const isV2 = this.signingKey !== void 0;
     const policyAttestation = isV2 && this.policyDigest !== void 0 ? { digest: this.policyDigest, alg: "sha256" } : void 0;
@@ -63230,6 +63231,19 @@ function createBootAnchor() {
 }
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function dropUndefined(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => item === void 0 ? null : dropUndefined(item));
+  }
+  if (isRecord(value)) {
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (item !== void 0) out[key] = dropUndefined(item);
+    }
+    return out;
+  }
+  return value;
 }
 var TOKEN_PATTERNS = [
   { kind: "anthropic", re: /sk-[a-zA-Z0-9-]{20,}/g },
