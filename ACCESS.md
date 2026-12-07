@@ -250,6 +250,7 @@ type MatchSpec = {
   channel?:    string              // Slack channel ID, ^[CD][A-Z0-9]+$
   actor?:      'session_owner' | 'claude_process'
   argEquals?:  Record<string, unknown>   // subset-equality on validated MCP input args
+  minActivity?: { calls: number; windowMs: number }  // activity budget (ccsc-ogq.2)
 }
 ```
 
@@ -260,6 +261,16 @@ type MatchSpec = {
 - **`channel`** — Slack IDs starting with `C` (channel) or `D` (DM). Validated against `^[CD][A-Z0-9]+$`.
 - **`actor`** — who is calling the tool. `session_owner` is the human at the terminal; `claude_process` is the Claude Code session. Human approvers arrive as a later turn (permission reply) and are never the `actor` on the original call.
 - **`argEquals`** — subset equality on the MCP input object. Every listed key must match the call's input. Comparison is structural (JSON round-trip) — suitable for plain-JSON values only.
+- **`minActivity`** — an activity budget. Matches once the channel has had at least `calls` earlier permission requests in the last `windowMs` milliseconds (`calls` 1–100,000; `windowMs` 1 s–24 h). With `tool`, only that tool's requests are counted. It bounds activity, not tokens or dollars: the bridge never sees token usage. Write the hard limit (`deny`) above the soft limit (`require_approval`); the shadow linter warns if you reverse them. One approval of the soft rule lasts its `ttlMs`. Counts live in memory and reset on restart. Full design: [`000-docs/policy-evaluation-flow.md` § Activity budget](000-docs/policy-evaluation-flow.md#activity-budget-ccsc-ogq2).
+
+```json
+[
+  { "id": "budget-hard", "effect": "deny", "reason": "channel activity budget exhausted for this hour",
+    "match": { "minActivity": { "calls": 100, "windowMs": 3600000 } } },
+  { "id": "budget-soft", "effect": "require_approval", "ttlMs": 60000,
+    "match": { "minActivity": { "calls": 50, "windowMs": 3600000 } } }
+]
+```
 
 ### Default-branch behavior
 
