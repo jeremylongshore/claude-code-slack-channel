@@ -36,6 +36,7 @@ import {
   buildAndPostAuditReceipt,
   buildSecretPlaceholderMap,
   buildSecretValueSet,
+  type CodeSnippet,
   chunkText,
   classifySocketStartError,
   createConsumedClickStore,
@@ -79,6 +80,7 @@ import {
   resolveJournalPath,
   sanitizeDisplayName,
   sanitizeFilename,
+  splitReplyCodeSnippets,
   stripBotMention,
   validateSendableRoots,
 } from './lib.ts'
@@ -116,12 +118,14 @@ import {
   createDeliverySendDeps,
   createFileSendDeps,
   createReplyPoster,
+  createSnippetSendDeps,
   type DurableStreamHandle,
   DurableUnavailableError,
   deliverChunkedReplyDurably,
   deliverFileReplyDurably,
   deliverReplyDurably,
   sendFileObligation,
+  sendSnippetObligation,
 } from './slack-delivery.ts'
 import { type StreamReplyResult, streamReply } from './stream-reply.ts'
 
@@ -1298,10 +1302,11 @@ async function executeReplyStreamingPath(opts: {
   threadTs: string | undefined
   text: string
   files: string[] | undefined
+  snippets: readonly CodeSnippet[]
   limit: number
   ctx: ToolContext
 }): Promise<ToolResult> {
-  const { chatId, threadTs, text, files, limit, ctx } = opts
+  const { chatId, threadTs, text, files, snippets, limit, ctx } = opts
 
   const durable = await maybeBeginDurableStream(chatId, threadTs, text)
 
@@ -1363,16 +1368,16 @@ async function executeReplyStreamingPath(opts: {
   }
   const lastTs = result.ts
   const chunksSent = result.chunksSent
-  if (files && files.length > 0) {
-    await executeReplyFileUploads(files, chatId, threadTs, ctx)
-  }
+  // Snippets and files upload best-effort after the stream, as files always
+  // have (ccsc-2kw): the stream obligation covers the text only.
+  await executeReplyAttachmentUploads(files, snippets, chatId, threadTs, ctx)
   const failureSuffix =
     result.kind === 'failed_mid_stream' ? ` (failed mid-stream: ${result.reason})` : ''
   return {
     content: [
       {
         type: 'text',
-        text: `Streamed ${chunksSent} chunk(s)${files?.length ? ` + ${files.length} file(s)` : ''} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ''}${failureSuffix}`,
+        text: `Streamed ${chunksSent} chunk(s)${replyAttachmentSuffix(files, snippets)} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ''}${failureSuffix}`,
       },
     ],
   }
@@ -1486,11 +1491,12 @@ async function executeReplyFileDurablePath(opts: {
   chatId: string
   threadTs: string
   chunks: string[]
-  files: string[]
+  files: string[] | undefined
+  snippets: readonly CodeSnippet[]
   blocks?: Array<Record<string, unknown>>
   ctx: ToolContext
 }): Promise<ToolResult> {
-  const { chatId, threadTs, chunks, files, blocks, ctx } = opts
+  const { chatId, threadTs, chunks, files, snippets, blocks, ctx } = opts
   if (supervisor === null) throw new DurableUnavailableError('supervisor not started')
 
   const fileDeps = createFileSendDeps({
@@ -1502,20 +1508,29 @@ async function executeReplyFileDurablePath(opts: {
     readFile: (p) => readFileSync(resolve(p)),
     fileSize: (p) => statSync(resolve(p)).size,
   })
+  // ccsc-2kw — snippets upload from memory with the secret guard re-run on every
+  // (re)upload; no path, so no assertSendable.
+  const snippetDeps = createSnippetSendDeps({
+    client: ctx.web,
+    assertNoSecretValues: ctx.assertNoSecretValues,
+    journalExfilBlock: (reason) =>
+      ctx.journalWrite({ kind: 'exfil.block', outcome: 'deny', toolName: 'reply', reason }),
+  })
 
   // Drop empty chunks so a files-only reply (empty text) uploads files without an
   // empty Slack message; each path resolves to a basename for the upload filename.
   const textChunks = chunks.filter((c) => c.length > 0)
-  const fileDescriptors = files.map((p) => ({ path: p, filename: basename(resolve(p)) }))
+  const fileDescriptors = (files ?? []).map((p) => ({ path: p, filename: basename(resolve(p)) }))
 
   const result = await deliverFileReplyDurably(
-    { supervisor, post: createReplyPoster(ctx.web), files: fileDeps },
+    { supervisor, post: createReplyPoster(ctx.web), files: fileDeps, snippets: snippetDeps },
     {
       id: randomUUID(),
       channel: chatId,
       thread: threadTs,
       chunks: textChunks,
       files: fileDescriptors,
+      snippets: snippets.map(({ content, filename }) => ({ content, filename })),
       ...(blocks !== undefined ? { blocks } : {}),
     },
   )
@@ -1541,15 +1556,78 @@ async function executeReplyFileDurablePath(opts: {
   }
 }
 
-async function executeReply(args: Record<string, any>, ctx: ToolContext): Promise<ToolResult> {
-  const chatId: string = args.chat_id
-  const text: string = args.text
-  const threadTs: string | undefined = args.thread_ts
-  const files: string[] | undefined = args.files
-  const stream: boolean = args.stream === true
-  const blocks: Array<Record<string, unknown>> | undefined =
-    Array.isArray(args.blocks) && args.blocks.length > 0 ? args.blocks : undefined
+/** ccsc-2kw — best-effort upload of code snippets (the direct and streaming
+ *  paths). Each snippet is in-memory reply text: no path and no fs read, so no
+ *  `assertSendable`. The secret-value guard re-runs on the content and the
+ *  filename (journaling `exfil.block` on a hit), then `filesUploadV2` sends the
+ *  content. */
+async function executeReplySnippetUploads(
+  snippets: readonly CodeSnippet[],
+  chatId: string,
+  threadTs: string | undefined,
+  ctx: ToolContext,
+): Promise<void> {
+  for (const snippet of snippets) {
+    guardOutboundSecretValues(snippet.content, 'reply', ctx)
+    guardOutboundSecretValues(snippet.filename, 'reply', ctx)
+    const uploadArgs: Record<string, any> = {
+      channel_id: chatId,
+      content: snippet.content,
+      filename: snippet.filename,
+    }
+    if (threadTs) uploadArgs.thread_ts = threadTs
+    await ctx.web.filesUploadV2(uploadArgs as any)
+  }
+}
 
+/** Best-effort attachment tail of a reply: snippets first, then files, the
+ *  same order the durable path records them in. */
+async function executeReplyAttachmentUploads(
+  files: readonly string[] | undefined,
+  snippets: readonly CodeSnippet[],
+  chatId: string,
+  threadTs: string | undefined,
+  ctx: ToolContext,
+): Promise<void> {
+  await executeReplySnippetUploads(snippets, chatId, threadTs, ctx)
+  if (files && files.length > 0) {
+    await executeReplyFileUploads(files, chatId, threadTs, ctx)
+  }
+}
+
+/** True when a reply carries files or code snippets. */
+function hasReplyAttachments(
+  files: readonly string[] | undefined,
+  snippets: readonly CodeSnippet[],
+): boolean {
+  return (files?.length ?? 0) > 0 || snippets.length > 0
+}
+
+/** The ` + N snippet(s) + M file(s)` tail of a reply's result text. */
+function replyAttachmentSuffix(
+  files: readonly string[] | undefined,
+  snippets: readonly CodeSnippet[],
+): string {
+  let suffix = ''
+  if (snippets.length > 0) suffix += ` + ${snippets.length} snippet(s)`
+  if (files?.length) suffix += ` + ${files.length} file(s)`
+  return suffix
+}
+
+/** The reply tool's outbound gate prefix, run before anything is sent: the
+ *  delivered-channel check (journals `gate.outbound.deny` on a miss), the
+ *  value-exfiltration guard over the FULL text and any Block Kit content, and
+ *  the reserved `perm:` action_id check. Extracted from `executeReply`
+ *  (ccsc-2kw) so the snippet split fits under the CRAP-30 ceiling; behavior is
+ *  unchanged. Throws on any block. */
+function gateReplyOutbound(opts: {
+  chatId: string
+  threadTs: string | undefined
+  text: string
+  blocks: Array<Record<string, unknown>> | undefined
+  ctx: ToolContext
+}): void {
+  const { chatId, threadTs, text, blocks, ctx } = opts
   try {
     ctx.assertOutboundAllowed(chatId, threadTs)
   } catch (outboundErr) {
@@ -1593,6 +1671,25 @@ async function executeReply(args: Record<string, any>, ctx: ToolContext): Promis
       )
     }
   }
+}
+
+async function executeReply(args: Record<string, any>, ctx: ToolContext): Promise<ToolResult> {
+  const chatId: string = args.chat_id
+  const threadTs: string | undefined = args.thread_ts
+  const files: string[] | undefined = args.files
+  const stream: boolean = args.stream === true
+  const blocks: Array<Record<string, unknown>> | undefined =
+    Array.isArray(args.blocks) && args.blocks.length > 0 ? args.blocks : undefined
+
+  gateReplyOutbound({ chatId, threadTs, text: args.text, blocks, ctx })
+  // ccsc-2kw — split code snippets out only after the gate and the secret guard
+  // have passed over the full text; a blocks reply never splits.
+  const { text, snippets } = splitReplyCodeSnippets(
+    ctx.getAccess(),
+    chatId,
+    args.text,
+    blocks !== undefined,
+  )
 
   const access = ctx.getAccess()
   const limit = access.textChunkLimit || ctx.DEFAULT_CHUNK_LIMIT
@@ -1602,7 +1699,7 @@ async function executeReply(args: Record<string, any>, ctx: ToolContext): Promis
   // to keep executeReply's CRAP score under the 30 threshold.
   // Blocks replies never stream: a Block Kit payload is one message.
   if (stream && blocks === undefined && text.length > limit) {
-    return executeReplyStreamingPath({ chatId, threadTs, text, files, limit, ctx })
+    return executeReplyStreamingPath({ chatId, threadTs, text, files, snippets, limit, ctx })
   }
 
   // Non-streaming path. The gate.outbound.allow is journaled once here and
@@ -1629,12 +1726,20 @@ async function executeReply(args: Record<string, any>, ctx: ToolContext): Promis
   // A blocks reply is a single message: text is the notification fallback and
   // is never chunked (Slack renders the blocks, not the text).
   const chunks = blocks !== undefined ? [text] : chunkText(text, limit, mode)
-  const hasFiles = files !== undefined && files.length > 0
+  const hasAttachments = hasReplyAttachments(files, snippets)
 
   if (!stream && threadTs !== undefined && supervisor !== null) {
     try {
-      if (hasFiles) {
-        return await executeReplyFileDurablePath({ chatId, threadTs, chunks, files, blocks, ctx })
+      if (hasAttachments) {
+        return await executeReplyFileDurablePath({
+          chatId,
+          threadTs,
+          chunks,
+          files,
+          snippets,
+          blocks,
+          ctx,
+        })
       }
       return chunks.length <= 1
         ? await executeReplyDurablePath({ chatId, threadTs, text, blocks, ctx })
@@ -1661,16 +1766,14 @@ async function executeReply(args: Record<string, any>, ctx: ToolContext): Promis
     lastTs = (res.ts as string) || lastTs
   }
 
-  // Upload files if provided (shared helper — Gemini #188)
-  if (files && files.length > 0) {
-    await executeReplyFileUploads(files, chatId, threadTs, ctx)
-  }
+  // Snippets, then files (shared helpers — Gemini #188, ccsc-2kw)
+  await executeReplyAttachmentUploads(files, snippets, chatId, threadTs, ctx)
 
   return {
     content: [
       {
         type: 'text',
-        text: `Sent ${chunks.length} message(s)${files?.length ? ` + ${files.length} file(s)` : ''} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ''}`,
+        text: `Sent ${chunks.length} message(s)${replyAttachmentSuffix(files, snippets)} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ''}`,
       },
     ],
   }
@@ -4113,10 +4216,22 @@ async function main(): Promise<void> {
     readFile: (p) => readFileSync(resolve(p)),
     fileSize: (p) => statSync(resolve(p)).size,
   })
-  const outboxSend = (ob: DeliveryObligation): Promise<void> =>
-    ob.upload !== undefined
+  // ccsc-2kw — snippet obligations upload their in-memory content with the
+  // secret guard re-run; no path, so no assertSendable.
+  const snippetSendDeps = createSnippetSendDeps({
+    client: web,
+    assertNoSecretValues,
+    journalExfilBlock: (reason) =>
+      journalWrite({ kind: 'exfil.block', outcome: 'deny', toolName: 'reply', reason }),
+  })
+  const outboxSend = (ob: DeliveryObligation): Promise<void> => {
+    if (ob.snippet !== undefined) {
+      return sendSnippetObligation(snippetSendDeps, ob).then(() => undefined)
+    }
+    return ob.upload !== undefined
       ? sendFileObligation(fileSendDeps, ob).then(() => undefined)
       : idempotentSend(ob)
+  }
   const drainOutboxOnce = (): void => {
     void supervisor!
       .drainOutbox(outboxSend)

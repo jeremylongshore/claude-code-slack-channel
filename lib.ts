@@ -108,6 +108,14 @@ export interface ChannelPolicy {
    *  not share context/ownership. Absent or false → one shared session per
    *  (channel, thread) (the default; behavior unchanged). */
   perUserSessions?: boolean
+  /** Code snippets (ccsc-2kw). When set, a `reply` moves each fenced code
+   *  block whose language tag is in `CODE_SNIPPET_EXTENSIONS` and whose body
+   *  has at least `minLines` lines out of the message text and posts it as a
+   *  Slack snippet (syntax-highlighted file) in the same thread. Absent or
+   *  invalid → off: replies are sent exactly as written. Validated by
+   *  `codeSnippetMinLines()`. See 000-docs/THREAT-MODEL.md § Outbound code
+   *  snippets. */
+  codeSnippets?: { minLines: number }
 }
 
 export interface PendingEntry {
@@ -320,6 +328,12 @@ export interface DeliveryObligation {
    *  re-guard (unlike `upload`, whose bytes can change on disk). Additive +
    *  optional — text-only obligations and older records are unchanged. */
   blocks?: Array<Record<string, unknown>>
+  /** ccsc-2kw — code-snippet obligation. When present, this obligation uploads
+   *  `snippet.content` (in-memory reply text, never a path) as a Slack snippet
+   *  named `snippet.filename`; `payload` is unused. The content is fixed at
+   *  record time; the send re-runs the secret-value guard on it anyway.
+   *  Additive + optional, so older records are unchanged. */
+  snippet?: { content: string; filename: string }
 }
 
 /** How the delivery poller (ccsc-o7x.2.2) treats a failed send. `retryable`
@@ -672,6 +686,8 @@ export const SessionSchema = z
               .strict()
               .optional(),
             uploadedFileId: z.string().optional(),
+            // ccsc-2kw — optional in-memory code-snippet upload.
+            snippet: z.object({ content: z.string(), filename: z.string() }).strict().optional(),
             // Optional Block Kit blocks for a rich-layout reply. Optional so
             // text obligations + older records validate.
             blocks: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -1775,6 +1791,134 @@ export function isSlackFileUrl(url: unknown): boolean {
   if (parsed.protocol !== 'https:') return false
   if (parsed.hostname !== 'files.slack.com') return false
   return true
+}
+
+// ---------------------------------------------------------------------------
+// Code snippets (ccsc-2kw) — 000-docs/THREAT-MODEL.md § Outbound code snippets
+// ---------------------------------------------------------------------------
+
+/** Fence language tag (lower-cased) → snippet file extension. Only these tags
+ *  move out of a reply; any other tag stays inline. The extension, never the
+ *  tag text, reaches the filename, so a tag cannot smuggle a path or a secret
+ *  into a file name. A Map (not an object) so tags like `constructor` or
+ *  `__proto__` cannot hit a prototype key. */
+export const CODE_SNIPPET_EXTENSIONS: ReadonlyMap<string, string> = new Map([
+  ['python', 'py'],
+  ['py', 'py'],
+  ['typescript', 'ts'],
+  ['ts', 'ts'],
+  ['javascript', 'js'],
+  ['js', 'js'],
+  ['bash', 'sh'],
+  ['sh', 'sh'],
+  ['shell', 'sh'],
+  ['json', 'json'],
+  ['yaml', 'yaml'],
+  ['yml', 'yaml'],
+  ['go', 'go'],
+  ['rust', 'rs'],
+  ['rs', 'rs'],
+  ['sql', 'sql'],
+  ['java', 'java'],
+  ['ruby', 'rb'],
+  ['rb', 'rb'],
+  ['diff', 'diff'],
+  ['html', 'html'],
+  ['css', 'css'],
+  ['c', 'c'],
+  ['cpp', 'cpp'],
+  ['csharp', 'cs'],
+  ['kotlin', 'kt'],
+  ['swift', 'swift'],
+])
+
+/** Bounds on `ChannelPolicy.codeSnippets.minLines`. */
+export const CODE_SNIPPET_MIN_LINES_FLOOR = 1
+export const CODE_SNIPPET_MIN_LINES_CEILING = 1000
+
+/** One fenced block moved out of a reply. `filename` is `snippet-<n>.<ext>`. */
+export interface CodeSnippet {
+  language: string
+  ext: string
+  content: string
+  filename: string
+}
+
+/** The channel's snippet threshold, or `undefined` when snippets are off.
+ *  Fail-safe: a missing policy, a missing field, or a `minLines` that is not
+ *  an integer in [CODE_SNIPPET_MIN_LINES_FLOOR, CODE_SNIPPET_MIN_LINES_CEILING]
+ *  all mean off, so a malformed access.json sends replies exactly as written. */
+export function codeSnippetMinLines(policy: ChannelPolicy | undefined): number | undefined {
+  const minLines = policy?.codeSnippets?.minLines
+  if (typeof minLines !== 'number' || !Number.isInteger(minLines)) return undefined
+  if (minLines < CODE_SNIPPET_MIN_LINES_FLOOR || minLines > CODE_SNIPPET_MIN_LINES_CEILING) {
+    return undefined
+  }
+  return minLines
+}
+
+const FENCE_OPEN_RE = /^```([A-Za-z0-9_+#.-]*)[ \t]*$/
+const FENCE_CLOSE_RE = /^```[ \t]*$/
+
+/** Split a reply into inline text and code snippets (ccsc-2kw). A fenced block
+ *  moves out when its language tag (case-insensitive) is in
+ *  `CODE_SNIPPET_EXTENSIONS` and its body has at least `minLines` lines; it is
+ *  replaced by one placeholder line, `[code: snippet-<n>.<ext>, attached below]`.
+ *  Untagged, unknown-tag, short and unclosed blocks stay inline unchanged.
+ *  `minLines` undefined → no change. Pure: no I/O. */
+export function extractCodeSnippets(
+  text: string,
+  minLines: number | undefined,
+): { text: string; snippets: CodeSnippet[] } {
+  if (minLines === undefined) return { text, snippets: [] }
+  const lines = text.split('\n')
+  const out: string[] = []
+  const snippets: CodeSnippet[] = []
+  let i = 0
+  while (i < lines.length) {
+    const open = FENCE_OPEN_RE.exec(lines[i]!)
+    const close = open === null ? -1 : findFenceClose(lines, i + 1)
+    if (open === null || close === -1) {
+      out.push(lines[i]!)
+      i++
+      continue
+    }
+    const body = lines.slice(i + 1, close)
+    const language = open[1]!.toLowerCase()
+    const ext = CODE_SNIPPET_EXTENSIONS.get(language)
+    if (ext === undefined || body.length < minLines) {
+      out.push(...lines.slice(i, close + 1))
+    } else {
+      const filename = `snippet-${snippets.length + 1}.${ext}`
+      snippets.push({ language, ext, content: `${body.join('\n')}\n`, filename })
+      out.push(`[code: ${filename}, attached below]`)
+    }
+    i = close + 1
+  }
+  return { text: out.join('\n'), snippets }
+}
+
+/** The reply tool's snippet routing (ccsc-2kw): split `text` with the
+ *  channel's `codeSnippets` threshold, or return it unchanged when the channel
+ *  did not opt in or the reply carries Block Kit `blocks` (its text is then the
+ *  notification fallback, not what Slack renders). The caller runs the
+ *  outbound gate and the secret guard over the full text first. */
+export function splitReplyCodeSnippets(
+  access: Access,
+  channelId: string,
+  text: string,
+  hasBlocks: boolean,
+): { text: string; snippets: CodeSnippet[] } {
+  const minLines = hasBlocks ? undefined : codeSnippetMinLines(getChannelPolicy(access, channelId))
+  return extractCodeSnippets(text, minLines)
+}
+
+/** Index of the closing fence after `from`, or -1 when the block is unclosed. */
+function findFenceClose(lines: readonly string[], from: number): number {
+  for (let j = from; j < lines.length; j++) {
+    if (FENCE_CLOSE_RE.test(lines[j]!)) return j
+  }
+  return -1
 }
 
 // ---------------------------------------------------------------------------

@@ -156,9 +156,9 @@ missed primitive is a bypass.
 | d | `fetch_messages`      | read history of a channel    | channel must be in `access.channels`; no history read from channels that never passed the inbound gate              |
 | e | `download_attachment` | pull a Slack file URL        | `isSlackFileUrl()` schema check; writes to `inbox/` only; `sanitizeFilename()` applied                              |
 | f | `reply` with `files`  | attach local files to a reply | same as (a), plus **`assertSendable()`** on each path (state dir, denylist, sendable roots) and the secret-value guard on each file's bytes and name |
-| g | `reply` code snippets (design, `ccsc-2kw`) | post a fenced code block from the reply text as a Slack snippet | same as (a); the snippet is reply text, guarded with it — see § Outbound code snippets below |
+| g | `reply` code snippets (`ccsc-2kw`) | post a fenced code block from the reply text as a Slack snippet, in channels that set `codeSnippets` | same as (a); the split runs after `assertOutboundAllowed()` and the secret-value guard over the full text, and the guard runs again on each snippet's content and filename at upload; no path, so no local file is read — see § Outbound code snippets below |
 
-#### Outbound code snippets (design, `ccsc-2kw`, not yet in code)
+#### Outbound code snippets (`ccsc-2kw`, implemented)
 
 Slack does not syntax-highlight inline code blocks; it does highlight a file
 snippet whose filename carries a known extension. The design moves long,
@@ -192,6 +192,17 @@ path's risks.
 - **Residual risk.** A snippet is easier to download than inline text, and
   that is the point of it. It carries nothing the inline reply would not have
   carried.
+
+Where the code lives: the splitter is `extractCodeSnippets()` in `lib.ts`,
+with the allowlist `CODE_SNIPPET_EXTENSIONS` and the threshold resolver
+`codeSnippetMinLines()`. `access.json` has no load-time schema, so the resolver
+fails safe: a `minLines` that is not an integer from 1 to 1000 means off. The
+reply tool routes through `splitReplyCodeSnippets()`, which never splits a
+reply that carries `blocks`. The durable sender is `createSnippetSendDeps()`
+and `sendSnippetObligation()` in `slack-delivery.ts`. Snippet obligations are
+recorded with the reply's text and file obligations and delivered in the order
+text, snippets, files. A streamed reply uploads its snippets best-effort after
+the stream, as it already does for files.
 
 ### State primitives (local files)
 
