@@ -1,6 +1,6 @@
 {
   "name": "claude-code-slack-channel",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Slack channel for Claude Code — two-way chat via Socket Mode",
   "type": "module",
   "bin": {
