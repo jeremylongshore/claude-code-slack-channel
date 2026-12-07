@@ -2,7 +2,10 @@
 
 The package name is `claude-code-slack-channel`, matching this repository. Both
 `claude-code-slack-channel` and the legacy `claude-channel-slack` executable name
-point to `server.ts` when the package is linked or installed from source. Claude
+point to the committed Node bundle `scripts/slack-channel-runtime.mjs` when the
+package is linked or installed from source. The bundle does not follow edits to
+the TypeScript sources: after changing one, run `node scripts/build-runtime.mjs`,
+or run `bun server.ts` directly during development. Claude
 plugin commands retain the `slack-channel` namespace. This is separate from npm
 registry availability.
 
@@ -31,7 +34,7 @@ The Slack-native governance substrate for Claude Code — the kernel other gover
 ```
 Slack workspace (cloud)
     ↕ WebSocket (Socket Mode — outbound only, no public URL)
-server.ts (local MCP server, spawned by Claude Code)
+server.ts (local MCP server; the plugin runs it as the Node bundle)
     ↕ stdio (MCP transport)
 Claude Code session
 ```

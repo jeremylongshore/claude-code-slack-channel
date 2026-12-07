@@ -10152,6 +10152,99 @@ describe('redact — documented pattern table', () => {
 // JournalWriter ↔ redaction integration
 // ---------------------------------------------------------------------------
 
+// ccsc-9vxf: an optional field left undefined used to make canonicalJson throw,
+// and the fire-and-forget journalWrite() lost the event. The writer now drops
+// undefined the way JSON serialisation does, before hashing.
+describe('JournalWriter undefined fields (ccsc-9vxf)', () => {
+  let rawRoot: string
+  let logPath: string
+
+  beforeEach(() => {
+    rawRoot = mkdtempSync(join(tmpdir(), 'journal-undefined-'))
+    logPath = join(realpathSync.native(rawRoot), 'audit.log')
+  })
+  afterEach(() => {
+    rmSync(rawRoot, { recursive: true, force: true })
+  })
+
+  test('dropUndefined mirrors JSON serialisation: members dropped, array holes become null', async () => {
+    const { dropUndefined } = await import('./journal.ts')
+    const value = {
+      kept: 'x',
+      gone: undefined,
+      nested: { gone: undefined, n: 1, deeper: { gone: undefined, ok: true } },
+      list: [undefined, 'y', { gone: undefined, z: null }, [undefined]],
+    }
+    const expected = {
+      kept: 'x',
+      nested: { n: 1, deeper: { ok: true } },
+      list: [null, 'y', { z: null }, [null]],
+    }
+    expect(dropUndefined(value)).toEqual(expected)
+    // toEqual ignores undefined members; the serialised form proves they are gone.
+    expect(JSON.stringify(dropUndefined(value))).toBe(JSON.stringify(expected))
+    expect(Object.keys(dropUndefined(value) as object)).toEqual(['kept', 'nested', 'list'])
+    // An own __proto__ field (JSON.parse makes one) survives as data.
+    const parsed = JSON.parse('{"__proto__":"keep","x":1,"gone":null}') as Record<string, unknown>
+    const kept = dropUndefined(parsed) as Record<string, unknown>
+    expect(Object.keys(kept)).toEqual(['__proto__', 'x', 'gone'])
+    expect(JSON.stringify(kept)).toBe('{"__proto__":"keep","x":1,"gone":null}')
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype)
+    expect(dropUndefined('s')).toBe('s')
+    expect(dropUndefined(null)).toBe(null)
+    expect(dropUndefined(7)).toBe(7)
+  })
+
+  test('records a top-level delivery whose thread_ts and sessionKey are undefined', async () => {
+    const { JournalWriter, verifyJournal } = await import('./journal.ts')
+    const w = await JournalWriter.open({ path: logPath })
+    try {
+      // The exact shape deliverEvent() and the outbound gate pass for a
+      // message outside a thread.
+      const ev = await w.writeEvent({
+        kind: 'gate.inbound.deliver',
+        outcome: 'allow',
+        actor: 'session_owner',
+        sessionKey: undefined,
+        input: { channel: 'D0FIXTURE1', user: 'U0ALLOWED1', thread_ts: undefined },
+      })
+      expect(ev.input).toEqual({ channel: 'D0FIXTURE1', user: 'U0ALLOWED1' })
+      expect('thread_ts' in (ev.input as object)).toBe(false)
+      expect('sessionKey' in ev).toBe(false)
+      await w.writeEvent({ kind: 'session.activate' })
+    } finally {
+      await w.close()
+    }
+    const lines = readFileSync(logPath, 'utf8').split('\n').filter(Boolean)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).not.toContain('thread_ts')
+    const result = await verifyJournal(logPath)
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.eventsVerified).toBe(2)
+  })
+
+  test('a signed v2 chain with undefined fields verifies under its key', async () => {
+    const { generateKeyPair } = await import('./crypto.ts')
+    const { JournalWriter, verifyJournal } = await import('./journal.ts')
+    const kp = generateKeyPair()
+    const w = await JournalWriter.open({ path: logPath, signingKey: kp })
+    try {
+      await w.writeEvent({
+        kind: 'gate.outbound.allow',
+        outcome: 'allow',
+        sessionKey: undefined,
+        input: { channel: 'C0FIXTURE1', thread_ts: undefined, tags: [undefined, 'a'] },
+      })
+    } finally {
+      await w.close()
+    }
+    const line = JSON.parse(readFileSync(logPath, 'utf8').trim()) as { input: unknown }
+    expect(line.input).toEqual({ channel: 'C0FIXTURE1', tags: [null, 'a'] })
+    const result = await verifyJournal(logPath, { initialPublicKey: kp.publicKey })
+    expect(result.ok).toBe(true)
+  })
+})
+
 describe('JournalWriter redaction integration', () => {
   let rawRoot: string
   let tmpRoot: string

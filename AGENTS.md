@@ -82,11 +82,13 @@ runs it inside Claude Code in dev mode (bypasses the plugin allowlist).
     `server.ts` does import it, to wire the `publish_manifest` tool; that is allowed.
   - `journal.ts` MUST NOT import `policy.ts` (no-journal-imports-policy).
   - `admin.ts` MUST NOT import `manifest.ts` (no-admin-imports-manifest).
-- Five runtime deps only: `@modelcontextprotocol/sdk`, `@slack/web-api`,
-  `@slack/socket-mode`, `zod`, and `tsx`. `.mcp.json` no longer launches
-  through `tsx`: it runs the committed Node bundle
-  `scripts/slack-channel-runtime.mjs`, built by `scripts/build-runtime.mjs`
-  with the dev-only, exactly pinned `esbuild`.
+- Four runtime deps only: `@modelcontextprotocol/sdk`, `@slack/web-api`,
+  `@slack/socket-mode`, and `zod`. `.mcp.json` and the npm `bin` entries run
+  the committed Node bundle `scripts/slack-channel-runtime.mjs`, built by
+  `scripts/build-runtime.mjs` with the dev-only, exactly pinned `esbuild`.
+  The bundle's trust rests on CI's rebuild after a fresh
+  `bun install --frozen-lockfile`; a local rebuild checks versions against
+  `bun.lock`, not installed bytes.
   Adding another needs explicit justification.
 
 ## Where things live
