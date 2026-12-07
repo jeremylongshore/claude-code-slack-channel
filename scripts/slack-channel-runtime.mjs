@@ -63821,6 +63821,8 @@ var SessionSchema = external_exports.object({
         comment: external_exports.string().optional()
       }).strict().optional(),
       uploadedFileId: external_exports.string().optional(),
+      // ccsc-2kw — optional in-memory code-snippet upload.
+      snippet: external_exports.object({ content: external_exports.string(), filename: external_exports.string() }).strict().optional(),
       // Optional Block Kit blocks for a rich-layout reply. Optional so
       // text obligations + older records validate.
       blocks: external_exports.array(external_exports.record(external_exports.string(), external_exports.unknown())).optional()
@@ -64220,6 +64222,86 @@ function isSlackFileUrl(url2) {
   if (parsed.protocol !== "https:") return false;
   if (parsed.hostname !== "files.slack.com") return false;
   return true;
+}
+var CODE_SNIPPET_EXTENSIONS = /* @__PURE__ */ new Map([
+  ["python", "py"],
+  ["py", "py"],
+  ["typescript", "ts"],
+  ["ts", "ts"],
+  ["javascript", "js"],
+  ["js", "js"],
+  ["bash", "sh"],
+  ["sh", "sh"],
+  ["shell", "sh"],
+  ["json", "json"],
+  ["yaml", "yaml"],
+  ["yml", "yaml"],
+  ["go", "go"],
+  ["rust", "rs"],
+  ["rs", "rs"],
+  ["sql", "sql"],
+  ["java", "java"],
+  ["ruby", "rb"],
+  ["rb", "rb"],
+  ["diff", "diff"],
+  ["html", "html"],
+  ["css", "css"],
+  ["c", "c"],
+  ["cpp", "cpp"],
+  ["csharp", "cs"],
+  ["kotlin", "kt"],
+  ["swift", "swift"]
+]);
+var CODE_SNIPPET_MIN_LINES_FLOOR = 1;
+var CODE_SNIPPET_MIN_LINES_CEILING = 1e3;
+function codeSnippetMinLines(policy) {
+  const minLines = policy?.codeSnippets?.minLines;
+  if (typeof minLines !== "number" || !Number.isInteger(minLines)) return void 0;
+  if (minLines < CODE_SNIPPET_MIN_LINES_FLOOR || minLines > CODE_SNIPPET_MIN_LINES_CEILING) {
+    return void 0;
+  }
+  return minLines;
+}
+var FENCE_OPEN_RE = /^```([^`]*)$/;
+var FENCE_CLOSE_RE = /^```[ \t]*$/;
+function extractCodeSnippets(text, minLines) {
+  if (minLines === void 0) return { text, snippets: [] };
+  const lines = text.split("\n");
+  const out = [];
+  const snippets = [];
+  let i = 0;
+  while (i < lines.length) {
+    const open2 = FENCE_OPEN_RE.exec(lines[i]);
+    const close = open2 === null ? -1 : findFenceClose(lines, i + 1);
+    if (open2 === null || close === -1) {
+      out.push(lines[i]);
+      i++;
+      continue;
+    }
+    const body = lines.slice(i + 1, close);
+    const language = open2[1].trim().toLowerCase();
+    const ext = CODE_SNIPPET_EXTENSIONS.get(language);
+    if (ext === void 0 || body.length < minLines) {
+      out.push(...lines.slice(i, close + 1));
+    } else {
+      const filename = `snippet-${snippets.length + 1}.${ext}`;
+      snippets.push({ language, ext, content: `${body.join("\n")}
+`, filename });
+      out.push(`[code: ${filename}, attached below]`);
+    }
+    i = close + 1;
+  }
+  return { text: out.join("\n"), snippets };
+}
+function splitReplyCodeSnippets(access, channelId, text, hasBlocks) {
+  const minLines = hasBlocks ? void 0 : codeSnippetMinLines(getChannelPolicy(access, channelId));
+  return extractCodeSnippets(text, minLines);
+}
+function findFenceClose(lines, from) {
+  for (let j = from; j < lines.length; j++) {
+    if (FENCE_CLOSE_RE.test(lines[j])) return j;
+  }
+  return -1;
 }
 function chunkText(text, limit, mode) {
   if (text.length <= limit) return [text];
@@ -65539,22 +65621,42 @@ async function deliverFileReplyDurably(deps, reply) {
     payload: "",
     upload
   }));
-  const records = [...textRecords, ...fileRecords];
+  const snippetRecords = (reply.snippets ?? []).map((snippet, k) => ({
+    id: `${reply.id}:snippet:${k}`,
+    channel: reply.channel,
+    thread: reply.thread,
+    payload: "",
+    snippet
+  }));
+  const records = [...textRecords, ...snippetRecords, ...fileRecords];
   await handle.recordTerminalDeliveries(token, records);
+  const recordedAt = new Map((handle.session.outbox ?? []).map((o) => [o.id, o.createdAt]));
   const total = records.length;
   let firstTs;
   let messagesSent = 0;
   let filesSent = 0;
+  let snippetsSent = 0;
   let delivered = 0;
   for (const record2 of records) {
     const obligation = {
       ...record2,
       attempts: 0,
       state: "pending",
-      createdAt: 0
+      createdAt: recordedAt.get(record2.id) ?? Number.POSITIVE_INFINITY
     };
     try {
-      if (obligation.upload !== void 0) {
+      if (obligation.snippet !== void 0) {
+        if (deps.snippets === void 0) {
+          throw new Error("deliverFileReplyDurably: snippet obligation without snippet deps");
+        }
+        const fileId = await sendSnippetObligation(deps.snippets, obligation);
+        await markObligation(handle, token, obligation.id, {
+          state: "delivered",
+          attempts: 1,
+          uploadedFileId: fileId
+        });
+        snippetsSent++;
+      } else if (obligation.upload !== void 0) {
         const fileId = await sendFileObligation(deps.files, obligation);
         await markObligation(handle, token, obligation.id, {
           state: "delivered",
@@ -65589,7 +65691,7 @@ async function deliverFileReplyDurably(deps, reply) {
       return { status: "queued", delivered, pending: total - delivered };
     }
   }
-  return { status: "delivered", ts: firstTs, messagesSent, filesSent };
+  return { status: "delivered", ts: firstTs, messagesSent, filesSent, snippetsSent };
 }
 function extractUploadedFileId(res) {
   const r = res;
@@ -65621,30 +65723,13 @@ function createFileSendDeps(deps) {
     async findUploaded(obligation) {
       if (obligation.upload === void 0 || !obligation.thread) return null;
       const { filename, path } = obligation.upload;
-      const recordedId = obligation.uploadedFileId;
       let size = -1;
       try {
         size = deps.fileSize(path);
       } catch {
         size = -1;
       }
-      const res = await deps.client.conversations.replies({
-        channel: obligation.channel,
-        ts: obligation.thread,
-        limit: 200
-      });
-      const messages = res.messages ?? [];
-      for (const m of messages) {
-        const msgMs = m.ts ? Math.round(Number.parseFloat(m.ts) * 1e3) : 0;
-        const fromThisDelivery = msgMs >= obligation.createdAt;
-        for (const f of m.files ?? []) {
-          if (recordedId && f.id === recordedId) return f.id ?? "delivered";
-          if (fromThisDelivery && size >= 0 && f.name === filename && f.size === size) {
-            return f.id ?? "delivered";
-          }
-        }
-      }
-      return null;
+      return findSharedFile(deps.client, obligation, filename, size);
     },
     async upload(obligation, bytes) {
       if (obligation.upload === void 0) {
@@ -65658,6 +65743,66 @@ function createFileSendDeps(deps) {
         ...obligation.upload.comment ? { initial_comment: obligation.upload.comment } : {}
         // filesUploadV2's argument type is a strict union (channel-vs-thread
         // destination); the reply tool casts the same way (executeReplyFileUploads).
+      });
+      return extractUploadedFileId(res);
+    }
+  };
+}
+async function findSharedFile(client, obligation, filename, size) {
+  const recordedId = obligation.uploadedFileId;
+  const res = await client.conversations.replies({
+    channel: obligation.channel,
+    ts: obligation.thread,
+    limit: 200
+  });
+  const messages = res.messages ?? [];
+  for (const m of messages) {
+    const msgMs = m.ts ? Math.round(Number.parseFloat(m.ts) * 1e3) : 0;
+    const fromThisDelivery = msgMs >= obligation.createdAt;
+    for (const f of m.files ?? []) {
+      if (recordedId && f.id === recordedId) return f.id ?? "delivered";
+      if (fromThisDelivery && size >= 0 && f.name === filename && f.size === size) {
+        return f.id ?? "delivered";
+      }
+    }
+  }
+  return null;
+}
+async function sendSnippetObligation(deps, obligation) {
+  if (obligation.snippet === void 0) {
+    throw new Error("sendSnippetObligation: obligation has no snippet descriptor");
+  }
+  const existing = await deps.findUploaded(obligation);
+  if (existing) return existing;
+  deps.guard(obligation.snippet);
+  return deps.upload(obligation);
+}
+function createSnippetSendDeps(deps) {
+  return {
+    guard(snippet) {
+      try {
+        deps.assertNoSecretValues(snippet.content);
+        deps.assertNoSecretValues(snippet.filename);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        deps.journalExfilBlock(reason);
+        throw new ExfilBlockedError(reason);
+      }
+    },
+    async findUploaded(obligation) {
+      if (obligation.snippet === void 0 || !obligation.thread) return null;
+      const { content, filename } = obligation.snippet;
+      return findSharedFile(deps.client, obligation, filename, Buffer.byteLength(content, "utf8"));
+    },
+    async upload(obligation) {
+      if (obligation.snippet === void 0) {
+        throw new Error("createSnippetSendDeps.upload: obligation has no snippet descriptor");
+      }
+      const res = await deps.client.filesUploadV2({
+        channel_id: obligation.channel,
+        content: obligation.snippet.content,
+        filename: obligation.snippet.filename,
+        ...obligation.thread ? { thread_ts: obligation.thread } : {}
       });
       return extractUploadedFileId(res);
     }
@@ -66417,7 +66562,8 @@ var ConcreteHandle = class {
       state: "pending",
       createdAt: now,
       ...reply.blocks !== void 0 ? { blocks: reply.blocks } : {},
-      ...reply.upload !== void 0 ? { upload: reply.upload } : {}
+      ...reply.upload !== void 0 ? { upload: reply.upload } : {},
+      ...reply.snippet !== void 0 ? { snippet: reply.snippet } : {}
     }));
     return this.update((prev) => {
       const { inFlightTurn: _cleared, ...rest } = prev;
@@ -67431,7 +67577,7 @@ async function resolveStreamObligation(durable, result) {
   }
 }
 async function executeReplyStreamingPath(opts) {
-  const { chatId, threadTs, text, files, limit, ctx } = opts;
+  const { chatId, threadTs, text, files, snippets, limit, ctx } = opts;
   const durable = await maybeBeginDurableStream(chatId, threadTs, text);
   let result;
   try {
@@ -67472,15 +67618,13 @@ async function executeReplyStreamingPath(opts) {
   }
   const lastTs = result.ts;
   const chunksSent = result.chunksSent;
-  if (files && files.length > 0) {
-    await executeReplyFileUploads(files, chatId, threadTs, ctx);
-  }
+  await executeReplyAttachmentUploads(files, snippets, chatId, threadTs, ctx);
   const failureSuffix = result.kind === "failed_mid_stream" ? ` (failed mid-stream: ${result.reason})` : "";
   return {
     content: [
       {
         type: "text",
-        text: `Streamed ${chunksSent} chunk(s)${files?.length ? ` + ${files.length} file(s)` : ""} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ""}${failureSuffix}`
+        text: `Streamed ${chunksSent} chunk(s)${replyAttachmentSuffix(files, snippets)} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ""}${failureSuffix}`
       }
     ]
   };
@@ -67545,7 +67689,7 @@ async function executeReplyChunkedDurablePath(opts) {
   };
 }
 async function executeReplyFileDurablePath(opts) {
-  const { chatId, threadTs, chunks, files, blocks, ctx } = opts;
+  const { chatId, threadTs, chunks, files, snippets, blocks, ctx } = opts;
   if (supervisor === null) throw new DurableUnavailableError("supervisor not started");
   const fileDeps = createFileSendDeps({
     client: ctx.web,
@@ -67555,16 +67699,22 @@ async function executeReplyFileDurablePath(opts) {
     readFile: (p) => readFileSync2(resolve3(p)),
     fileSize: (p) => statSync2(resolve3(p)).size
   });
+  const snippetDeps = createSnippetSendDeps({
+    client: ctx.web,
+    assertNoSecretValues: ctx.assertNoSecretValues,
+    journalExfilBlock: (reason) => ctx.journalWrite({ kind: "exfil.block", outcome: "deny", toolName: "reply", reason })
+  });
   const textChunks = chunks.filter((c) => c.length > 0);
-  const fileDescriptors = files.map((p) => ({ path: p, filename: basename2(resolve3(p)) }));
+  const fileDescriptors = (files ?? []).map((p) => ({ path: p, filename: basename2(resolve3(p)) }));
   const result = await deliverFileReplyDurably(
-    { supervisor, post: createReplyPoster(ctx.web), files: fileDeps },
+    { supervisor, post: createReplyPoster(ctx.web), files: fileDeps, snippets: snippetDeps },
     {
       id: randomUUID(),
       channel: chatId,
       thread: threadTs,
       chunks: textChunks,
       files: fileDescriptors,
+      snippets: snippets.map(({ content, filename }) => ({ content, filename })),
       ...blocks !== void 0 ? { blocks } : {}
     }
   );
@@ -67573,7 +67723,7 @@ async function executeReplyFileDurablePath(opts) {
       content: [
         {
           type: "text",
-          text: `Sent ${result.messagesSent} message(s) + ${result.filesSent} file(s) to ${chatId}${result.ts ? ` [ts: ${result.ts}]` : ""}`
+          text: `Sent ${result.messagesSent} message(s)${attachmentCountSuffix(result.snippetsSent, result.filesSent)} to ${chatId}${result.ts ? ` [ts: ${result.ts}]` : ""}`
         }
       ]
     };
@@ -67588,13 +67738,39 @@ async function executeReplyFileDurablePath(opts) {
     ]
   };
 }
-async function executeReply(args, ctx) {
-  const chatId = args.chat_id;
-  const text = args.text;
-  const threadTs = args.thread_ts;
-  const files = args.files;
-  const stream = args.stream === true;
-  const blocks = Array.isArray(args.blocks) && args.blocks.length > 0 ? args.blocks : void 0;
+async function executeReplySnippetUploads(snippets, chatId, threadTs, ctx) {
+  for (const snippet of snippets) {
+    guardOutboundSecretValues(snippet.content, "reply", ctx);
+    guardOutboundSecretValues(snippet.filename, "reply", ctx);
+    const uploadArgs = {
+      channel_id: chatId,
+      content: snippet.content,
+      filename: snippet.filename
+    };
+    if (threadTs) uploadArgs.thread_ts = threadTs;
+    await ctx.web.filesUploadV2(uploadArgs);
+  }
+}
+async function executeReplyAttachmentUploads(files, snippets, chatId, threadTs, ctx) {
+  await executeReplySnippetUploads(snippets, chatId, threadTs, ctx);
+  if (files && files.length > 0) {
+    await executeReplyFileUploads(files, chatId, threadTs, ctx);
+  }
+}
+function hasReplyAttachments(files, snippets) {
+  return (files?.length ?? 0) > 0 || snippets.length > 0;
+}
+function attachmentCountSuffix(snippetCount, fileCount) {
+  let suffix = "";
+  if (snippetCount > 0) suffix += ` + ${snippetCount} snippet(s)`;
+  if (fileCount > 0) suffix += ` + ${fileCount} file(s)`;
+  return suffix;
+}
+function replyAttachmentSuffix(files, snippets) {
+  return attachmentCountSuffix(snippets.length, files?.length ?? 0);
+}
+function gateReplyOutbound(opts) {
+  const { chatId, threadTs, text, blocks, ctx } = opts;
   try {
     ctx.assertOutboundAllowed(chatId, threadTs);
   } catch (outboundErr) {
@@ -67625,11 +67801,25 @@ async function executeReply(args, ctx) {
       );
     }
   }
+}
+async function executeReply(args, ctx) {
+  const chatId = args.chat_id;
+  const threadTs = args.thread_ts;
+  const files = args.files;
+  const stream = args.stream === true;
+  const blocks = Array.isArray(args.blocks) && args.blocks.length > 0 ? args.blocks : void 0;
+  gateReplyOutbound({ chatId, threadTs, text: args.text, blocks, ctx });
+  const { text, snippets } = splitReplyCodeSnippets(
+    ctx.getAccess(),
+    chatId,
+    args.text,
+    blocks !== void 0
+  );
   const access = ctx.getAccess();
   const limit = access.textChunkLimit || ctx.DEFAULT_CHUNK_LIMIT;
   const mode = access.chunkMode || "newline";
   if (stream && blocks === void 0 && text.length > limit) {
-    return executeReplyStreamingPath({ chatId, threadTs, text, files, limit, ctx });
+    return executeReplyStreamingPath({ chatId, threadTs, text, files, snippets, limit, ctx });
   }
   ctx.journalWrite({
     kind: "gate.outbound.allow",
@@ -67639,11 +67829,19 @@ async function executeReply(args, ctx) {
     input: { channel: chatId, thread_ts: threadTs }
   });
   const chunks = blocks !== void 0 ? [text] : chunkText(text, limit, mode);
-  const hasFiles = files !== void 0 && files.length > 0;
+  const hasAttachments = hasReplyAttachments(files, snippets);
   if (!stream && threadTs !== void 0 && supervisor !== null) {
     try {
-      if (hasFiles) {
-        return await executeReplyFileDurablePath({ chatId, threadTs, chunks, files, blocks, ctx });
+      if (hasAttachments) {
+        return await executeReplyFileDurablePath({
+          chatId,
+          threadTs,
+          chunks,
+          files,
+          snippets,
+          blocks,
+          ctx
+        });
       }
       return chunks.length <= 1 ? await executeReplyDurablePath({ chatId, threadTs, text, blocks, ctx }) : await executeReplyChunkedDurablePath({ chatId, threadTs, chunks, ctx });
     } catch (durableErr) {
@@ -67664,14 +67862,12 @@ async function executeReply(args, ctx) {
     });
     lastTs = res.ts || lastTs;
   }
-  if (files && files.length > 0) {
-    await executeReplyFileUploads(files, chatId, threadTs, ctx);
-  }
+  await executeReplyAttachmentUploads(files, snippets, chatId, threadTs, ctx);
   return {
     content: [
       {
         type: "text",
-        text: `Sent ${chunks.length} message(s)${files?.length ? ` + ${files.length} file(s)` : ""} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ""}`
+        text: `Sent ${chunks.length} message(s)${replyAttachmentSuffix(files, snippets)} to ${chatId}${lastTs ? ` [ts: ${lastTs}]` : ""}`
       }
     ]
   };
@@ -69149,7 +69345,17 @@ async function main() {
     readFile: (p) => readFileSync2(resolve3(p)),
     fileSize: (p) => statSync2(resolve3(p)).size
   });
-  const outboxSend = (ob) => ob.upload !== void 0 ? sendFileObligation(fileSendDeps, ob).then(() => void 0) : idempotentSend(ob);
+  const snippetSendDeps = createSnippetSendDeps({
+    client: web,
+    assertNoSecretValues: assertNoSecretValues2,
+    journalExfilBlock: (reason) => journalWrite({ kind: "exfil.block", outcome: "deny", toolName: "reply", reason })
+  });
+  const outboxSend = (ob) => {
+    if (ob.snippet !== void 0) {
+      return sendSnippetObligation(snippetSendDeps, ob).then(() => void 0);
+    }
+    return ob.upload !== void 0 ? sendFileObligation(fileSendDeps, ob).then(() => void 0) : idempotentSend(ob);
+  };
   const drainOutboxOnce = () => {
     void supervisor.drainOutbox(outboxSend).then((report) => {
       if (report.deadLettered.length > 0) {

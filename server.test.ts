@@ -30,8 +30,10 @@ import {
   buildSecretPlaceholderMap,
   buildSecretValueSet,
   type ChannelPolicy,
+  CODE_SNIPPET_EXTENSIONS,
   chunkText,
   classifyDeliveryError,
+  codeSnippetMinLines,
   computeBackoffMs,
   createConsumedClickStore,
   DELIVERY_METADATA_EVENT_TYPE,
@@ -47,6 +49,7 @@ import {
   ExfilBlockedError,
   enforceAuditReceiptCap,
   escMrkdwn,
+  extractCodeSnippets,
   extractSlackErrorCode,
   FetchMessagesInput,
   findReservedActionId,
@@ -85,6 +88,7 @@ import {
   secretPlaceholder,
   sessionPath,
   shouldPostAuditReceipt,
+  splitReplyCodeSnippets,
   validateSendableRoots,
 } from './lib.ts'
 import {
@@ -92,13 +96,16 @@ import {
   createDeliverySendDeps,
   createFileSendDeps,
   createReplyPoster,
+  createSnippetSendDeps,
   DurableUnavailableError,
   deliverChunkedReplyDurably,
   deliverFileReplyDurably,
   deliverReplyDurably,
   type FileUploadDeps,
   type ReplyPoster,
+  type SnippetUploadDeps,
   sendFileObligation,
+  sendSnippetObligation,
 } from './slack-delivery.ts'
 import {
   classifyRecovery,
@@ -8520,7 +8527,13 @@ describe('deliverFileReplyDurably (ccsc-o7x.5)', () => {
       base,
     )
 
-    expect(result).toEqual({ status: 'delivered', ts: 'ts-9', messagesSent: 1, filesSent: 1 })
+    expect(result).toEqual({
+      status: 'delivered',
+      ts: 'ts-9',
+      messagesSent: 1,
+      filesSent: 1,
+      snippetsSent: 0,
+    })
     expect(uploads).toEqual(['r-1:file:0'])
     const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
     expect(obs.find((o) => o.id === 'r-1:0')).toMatchObject({ state: 'delivered' })
@@ -8620,6 +8633,580 @@ describe('deliverFileReplyDurably (ccsc-o7x.5)', () => {
       deliverFileReplyDurably({ supervisor: sup, post: poster, files: deps }, base),
     ).rejects.toBeInstanceOf(DurableUnavailableError)
     expect(await sup.pendingDeliveries()).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Outbound code snippets (ccsc-2kw) — 000-docs/THREAT-MODEL.md § "Outbound
+// code snippets"
+// ---------------------------------------------------------------------------
+
+/** A fenced block with `n` body lines. */
+function fence(tag: string, n: number): string {
+  const body = Array.from({ length: n }, (_, i) => `line ${i + 1}`)
+  const marker = '```'
+  return [`${marker}${tag}`, ...body, marker].join('\n')
+}
+
+describe('extractCodeSnippets (ccsc-2kw)', () => {
+  test('minLines undefined → text unchanged, no snippets', () => {
+    const text = `before\n${fence('python', 50)}\nafter`
+    expect(extractCodeSnippets(text, undefined)).toEqual({ text, snippets: [] })
+  })
+
+  test('an allowlisted block of exactly minLines lines moves out behind a placeholder', () => {
+    const text = `Here is the fix:\n${fence('python', 5)}\nThat is all.`
+    const result = extractCodeSnippets(text, 5)
+    expect(result.text).toBe('Here is the fix:\n[code: snippet-1.py, attached below]\nThat is all.')
+    expect(result.snippets).toEqual([
+      {
+        language: 'python',
+        ext: 'py',
+        content: 'line 1\nline 2\nline 3\nline 4\nline 5\n',
+        filename: 'snippet-1.py',
+      },
+    ])
+  })
+
+  test('a block of minLines - 1 lines stays inline, byte for byte', () => {
+    const text = `Here:\n${fence('python', 4)}\nDone.`
+    expect(extractCodeSnippets(text, 5)).toEqual({ text, snippets: [] })
+  })
+
+  test('an unknown language tag stays inline', () => {
+    const text = fence('brainfuck', 40)
+    expect(extractCodeSnippets(text, 1)).toEqual({ text, snippets: [] })
+  })
+
+  test('an untagged block stays inline', () => {
+    const text = fence('', 40)
+    expect(extractCodeSnippets(text, 1)).toEqual({ text, snippets: [] })
+  })
+
+  test('an unclosed fence stays inline', () => {
+    const text = '```python\nline 1\nline 2\nline 3'
+    expect(extractCodeSnippets(text, 1)).toEqual({ text, snippets: [] })
+  })
+
+  test('the tag is matched case-insensitively and aliases map to one extension', () => {
+    const result = extractCodeSnippets(`${fence('PY', 3)}\n${fence('Shell', 3)}`, 3)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.py', 'snippet-2.sh'])
+    expect(result.snippets.map((s) => s.language)).toEqual(['py', 'shell'])
+  })
+
+  test('multiple blocks are numbered in order; inline blocks do not consume a number', () => {
+    const text = [
+      'intro',
+      fence('typescript', 10),
+      'middle',
+      fence('json', 2), // short → inline
+      fence('go', 12),
+      'outro',
+    ].join('\n')
+    const result = extractCodeSnippets(text, 10)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.ts', 'snippet-2.go'])
+    expect(result.text).toBe(
+      [
+        'intro',
+        '[code: snippet-1.ts, attached below]',
+        'middle',
+        fence('json', 2),
+        '[code: snippet-2.go, attached below]',
+        'outro',
+      ].join('\n'),
+    )
+  })
+
+  test('filenames never carry message text: a hostile tag cannot reach the filename', () => {
+    // Tags that are not exact allowlist keys stay inline (each is still read
+    // as a fence, so its closing line cannot swallow the next block). Every
+    // filename that does come out has the fixed snippet-<n>.<allowlisted ext>
+    // shape.
+    const hostile = [
+      fence('../../etc/passwd', 5),
+      fence('python.exe', 5),
+      fence('py;rm', 5),
+      fence('sh-evil', 5),
+      fence('rust', 5),
+    ].join('\n')
+    const result = extractCodeSnippets(hostile, 1)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.rs'])
+    const allowedExts = new Set(CODE_SNIPPET_EXTENSIONS.values())
+    for (const s of result.snippets) {
+      expect(s.filename).toMatch(/^snippet-\d+\.[a-z]+$/)
+      expect(allowedExts.has(s.ext)).toBe(true)
+    }
+  })
+
+  test('an unsupported block before an eligible one does not hide it (Greptile #333)', () => {
+    // The `python title="old.py"` opener is not an allowlist key. Before the
+    // fix it was not read as a fence at all, so its closing line opened a new
+    // untagged block that swallowed the eligible block after it.
+    const unsupported = '```python title="old.py"\nold 1\nold 2\n```'
+    const text = `${unsupported}\nNow the fix:\n${fence('python', 3)}`
+    const result = extractCodeSnippets(text, 3)
+    expect(result.text).toBe(`${unsupported}\nNow the fix:\n[code: snippet-1.py, attached below]`)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.py'])
+  })
+
+  test('a fence tag with surrounding spaces is still recognised', () => {
+    const result = extractCodeSnippets('``` python \na\nb\n```', 2)
+    expect(result.snippets.map((s) => s.filename)).toEqual(['snippet-1.py'])
+  })
+
+  test('a line of backticks with a backtick in the info string is not a fence', () => {
+    const notAFence = '```python```'
+    const text = `${notAFence}\n${fence('python', 2)}`
+    const result = extractCodeSnippets(text, 2)
+    expect(result.text).toBe('```python```\n[code: snippet-1.py, attached below]')
+  })
+
+  test('every allowlist entry maps a lowercase tag to a lowercase extension', () => {
+    for (const [tag, ext] of CODE_SNIPPET_EXTENSIONS) {
+      expect(tag).toBe(tag.toLowerCase())
+      expect(ext).toMatch(/^[a-z]+$/)
+    }
+  })
+})
+
+describe('codeSnippetMinLines — ChannelPolicy.codeSnippets validation (ccsc-2kw)', () => {
+  const policy = (codeSnippets: unknown): ChannelPolicy =>
+    ({ requireMention: false, allowFrom: [], codeSnippets }) as ChannelPolicy
+
+  test('absent policy or absent field → off', () => {
+    expect(codeSnippetMinLines(undefined)).toBeUndefined()
+    expect(codeSnippetMinLines({ requireMention: false, allowFrom: [] })).toBeUndefined()
+  })
+
+  test('valid integers inside [1, 1000] are returned', () => {
+    expect(codeSnippetMinLines(policy({ minLines: 1 }))).toBe(1)
+    expect(codeSnippetMinLines(policy({ minLines: 20 }))).toBe(20)
+    expect(codeSnippetMinLines(policy({ minLines: 1000 }))).toBe(1000)
+  })
+
+  test('out-of-range, non-integer and non-number values fail safe to off', () => {
+    for (const bad of [0, -5, 1001, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '20', null]) {
+      expect(codeSnippetMinLines(policy({ minLines: bad }))).toBeUndefined()
+    }
+    expect(codeSnippetMinLines(policy({}))).toBeUndefined()
+    expect(codeSnippetMinLines(policy(true))).toBeUndefined()
+  })
+})
+
+describe('splitReplyCodeSnippets — reply routing (ccsc-2kw)', () => {
+  const text = `See below.\n${fence('python', 25)}\nThanks.`
+  function accessWith(channels: Record<string, Partial<ChannelPolicy>>): Access {
+    const access = defaultAccess()
+    for (const [id, p] of Object.entries(channels)) {
+      access.channels[id] = { requireMention: false, allowFrom: [], ...p }
+    }
+    return access
+  }
+
+  test('an opted-out channel sends the reply exactly as written', () => {
+    const access = accessWith({ C1: {} })
+    expect(splitReplyCodeSnippets(access, 'C1', text, false)).toEqual({ text, snippets: [] })
+  })
+
+  test('an unknown channel sends the reply exactly as written', () => {
+    const access = accessWith({ C_OTHER: { codeSnippets: { minLines: 1 } } })
+    expect(splitReplyCodeSnippets(access, 'C1', text, false)).toEqual({ text, snippets: [] })
+  })
+
+  test('an opted-in channel moves a block at or above its threshold', () => {
+    const access = accessWith({ C1: { codeSnippets: { minLines: 20 } } })
+    const result = splitReplyCodeSnippets(access, 'C1', text, false)
+    expect(result.text).toBe('See below.\n[code: snippet-1.py, attached below]\nThanks.')
+    expect(result.snippets).toHaveLength(1)
+  })
+
+  test('an opted-in channel keeps a block below its threshold inline', () => {
+    const access = accessWith({ C1: { codeSnippets: { minLines: 26 } } })
+    expect(splitReplyCodeSnippets(access, 'C1', text, false)).toEqual({ text, snippets: [] })
+  })
+
+  test('a Block Kit reply never splits, even in an opted-in channel', () => {
+    const access = accessWith({ C1: { codeSnippets: { minLines: 1 } } })
+    expect(splitReplyCodeSnippets(access, 'C1', text, true)).toEqual({ text, snippets: [] })
+  })
+
+  test('an invalid threshold in access.json fails safe to off', () => {
+    const access = accessWith({ C1: { codeSnippets: { minLines: 0 } } })
+    expect(splitReplyCodeSnippets(access, 'C1', text, false)).toEqual({ text, snippets: [] })
+  })
+})
+
+describe('createSnippetSendDeps — Slack snippet adapter (ccsc-2kw)', () => {
+  const snippet = { content: 'print("hi")\n', filename: 'snippet-1.py' }
+  const snippetOb: DeliveryObligation = {
+    id: 'r-1:snippet:0',
+    channel: 'C1',
+    thread: 'T1',
+    payload: '',
+    attempts: 0,
+    state: 'pending',
+    createdAt: 1,
+    snippet,
+  }
+
+  function makeDeps(
+    opts: {
+      threadFiles?: Array<{ id?: string; name?: string; size?: number }>
+      threadTs?: string
+      uploadResult?: unknown
+      contentErr?: Error
+      filenameErr?: Error
+    } = {},
+  ) {
+    const journaled: string[] = []
+    const uploadCalls: Array<Record<string, unknown>> = []
+    const guarded: string[] = []
+    const client = {
+      conversations: {
+        replies: async () => ({
+          messages: [{ ts: opts.threadTs ?? '1700000000.000200', files: opts.threadFiles ?? [] }],
+        }),
+      },
+      filesUploadV2: async (args: Record<string, unknown>) => {
+        uploadCalls.push(args)
+        return opts.uploadResult ?? { files: [{ id: 'F-snip' }] }
+      },
+    }
+    const deps = createSnippetSendDeps({
+      client: client as unknown as Parameters<typeof createSnippetSendDeps>[0]['client'],
+      assertNoSecretValues: (t) => {
+        guarded.push(t)
+        if (t === snippet.filename) {
+          if (opts.filenameErr) throw opts.filenameErr
+        } else if (opts.contentErr) {
+          throw opts.contentErr
+        }
+      },
+      journalExfilBlock: (reason) => journaled.push(reason),
+    })
+    return { deps, journaled, uploadCalls, guarded }
+  }
+
+  test('upload sends content + filename into the thread, never a file or path', async () => {
+    const { deps, uploadCalls } = makeDeps()
+    expect(await deps.upload(snippetOb)).toBe('F-snip')
+    expect(uploadCalls).toEqual([
+      { channel_id: 'C1', content: 'print("hi")\n', filename: 'snippet-1.py', thread_ts: 'T1' },
+    ])
+    expect(uploadCalls[0]).not.toHaveProperty('file')
+  })
+
+  test('upload without a thread omits thread_ts', async () => {
+    const { deps, uploadCalls } = makeDeps()
+    await deps.upload({ ...snippetOb, thread: '' })
+    expect(uploadCalls[0]).not.toHaveProperty('thread_ts')
+  })
+
+  test('upload rejects an obligation with no snippet', async () => {
+    const { deps } = makeDeps()
+    const { snippet: _drop, ...noSnippet } = snippetOb
+    await expect(deps.upload(noSnippet)).rejects.toThrow(/no snippet descriptor/)
+  })
+
+  test('guard checks the content and the filename', () => {
+    const { deps, guarded } = makeDeps()
+    deps.guard(snippet)
+    expect(guarded).toEqual([snippet.content, snippet.filename])
+  })
+
+  test('guard: a secret in the content → journaled + ExfilBlockedError', () => {
+    const { deps, journaled } = makeDeps({ contentErr: new Error('secret value in payload') })
+    expect(() => deps.guard(snippet)).toThrow(ExfilBlockedError)
+    expect(journaled).toEqual(['secret value in payload'])
+  })
+
+  test('guard: a secret in the filename → journaled + ExfilBlockedError', () => {
+    const { deps, journaled } = makeDeps({ filenameErr: new Error('secret in filename') })
+    expect(() => deps.guard(snippet)).toThrow(ExfilBlockedError)
+    expect(journaled).toEqual(['secret in filename'])
+  })
+
+  test('findUploaded: a recorded uploadedFileId is a dedup hit', async () => {
+    const { deps } = makeDeps({ threadFiles: [{ id: 'F-prev', name: 'other', size: 99 }] })
+    expect(await deps.findUploaded({ ...snippetOb, uploadedFileId: 'F-prev' })).toBe('F-prev')
+  })
+
+  test('findUploaded: filename + UTF-8 byte size inside the delivery window is a dedup hit', async () => {
+    const content = 'π = 3.14\n' // 10 bytes, 9 chars
+    const { deps } = makeDeps({ threadFiles: [{ id: 'F-size', name: 'snippet-1.py', size: 10 }] })
+    expect(await deps.findUploaded({ ...snippetOb, snippet: { ...snippet, content } })).toBe(
+      'F-size',
+    )
+  })
+
+  test('findUploaded: a size mismatch is not a hit', async () => {
+    const { deps } = makeDeps({ threadFiles: [{ id: 'F-x', name: 'snippet-1.py', size: 3 }] })
+    expect(await deps.findUploaded(snippetOb)).toBeNull()
+  })
+
+  test('findUploaded: an older same-name, same-size file before the window is not a hit', async () => {
+    const { deps } = makeDeps({
+      threadFiles: [{ id: 'F-stale', name: 'snippet-1.py', size: snippet.content.length }],
+      threadTs: '1700000000.000100',
+    })
+    expect(await deps.findUploaded({ ...snippetOb, createdAt: 1_700_000_000_500 })).toBeNull()
+  })
+
+  test('findUploaded: no snippet or no thread → null without a scan', async () => {
+    const { deps } = makeDeps({ threadFiles: [{ id: 'F', name: 'snippet-1.py', size: 12 }] })
+    const { snippet: _drop, ...noSnippet } = snippetOb
+    expect(await deps.findUploaded(noSnippet)).toBeNull()
+    expect(await deps.findUploaded({ ...snippetOb, thread: '' })).toBeNull()
+  })
+})
+
+describe('sendSnippetObligation (ccsc-2kw)', () => {
+  const ob: DeliveryObligation = {
+    id: 'r-1:snippet:0',
+    channel: 'C1',
+    thread: 'T1',
+    payload: '',
+    attempts: 0,
+    state: 'pending',
+    createdAt: 1,
+    snippet: { content: 'x\n', filename: 'snippet-1.sh' },
+  }
+  function makeDeps(opts: { found?: string | null; guardErr?: Error } = {}) {
+    const calls: string[] = []
+    const deps: SnippetUploadDeps = {
+      guard: () => {
+        calls.push('guard')
+        if (opts.guardErr) throw opts.guardErr
+      },
+      findUploaded: async () => {
+        calls.push('find')
+        return opts.found ?? null
+      },
+      upload: async () => {
+        calls.push('upload')
+        return 'F-new'
+      },
+    }
+    return { deps, calls }
+  }
+
+  test('miss → dedup, then guard, then upload', async () => {
+    const { deps, calls } = makeDeps()
+    expect(await sendSnippetObligation(deps, ob)).toBe('F-new')
+    expect(calls).toEqual(['find', 'guard', 'upload'])
+  })
+
+  test('dedup hit → returns the existing id with no guard and no upload', async () => {
+    const { deps, calls } = makeDeps({ found: 'F-existing' })
+    expect(await sendSnippetObligation(deps, ob)).toBe('F-existing')
+    expect(calls).toEqual(['find'])
+  })
+
+  test('a guard block → no upload', async () => {
+    const { deps, calls } = makeDeps({ guardErr: new ExfilBlockedError('secret') })
+    await expect(sendSnippetObligation(deps, ob)).rejects.toBeInstanceOf(ExfilBlockedError)
+    expect(calls).toEqual(['find', 'guard'])
+  })
+
+  test('an obligation without a snippet is rejected', async () => {
+    const { deps } = makeDeps()
+    const { snippet: _drop, ...noSnippet } = ob
+    await expect(sendSnippetObligation(deps, noSnippet)).rejects.toThrow(/no snippet descriptor/)
+  })
+})
+
+describe('deliverFileReplyDurably with snippets (ccsc-2kw)', () => {
+  let rawRoot: string
+  let tmpRoot: string
+  const key = { channel: 'C_SNIP', thread: 'T1' }
+
+  beforeEach(() => {
+    rawRoot = mkdtempSync(join(tmpdir(), 'supervisor-snippet-'))
+    tmpRoot = realpathSync.native(rawRoot)
+  })
+  afterEach(() => {
+    rmSync(rawRoot, { recursive: true, force: true })
+  })
+
+  function makeSupervisor() {
+    return createSessionSupervisor({
+      stateRoot: tmpRoot,
+      log: () => {},
+      clock: () => 1_700_000_000_000,
+      leaseTtlMs: 1000,
+      ownerId: 'OWNER-1',
+    })
+  }
+  async function seedSession() {
+    await makeSupervisor().activate(key, 'U')
+  }
+
+  const order: string[] = []
+  const poster: ReplyPoster = async (ob) => {
+    order.push(ob.id)
+    return 'ts-1'
+  }
+  const fileDeps: FileUploadDeps = {
+    readAndGuard: async () => new Uint8Array([1]),
+    findUploaded: async () => null,
+    upload: async (ob) => {
+      order.push(ob.id)
+      return 'F-file'
+    },
+  }
+  function makeSnippetDeps(guardErr?: Error): SnippetUploadDeps {
+    return {
+      guard: () => {
+        if (guardErr) throw guardErr
+      },
+      findUploaded: async () => null,
+      upload: async (ob) => {
+        order.push(ob.id)
+        return `F-${ob.snippet?.filename}`
+      },
+    }
+  }
+  const reply = {
+    id: 'r-1',
+    channel: 'C_SNIP',
+    thread: 'T1',
+    chunks: ['see [code: snippet-1.py, attached below]'],
+    files: [{ path: '/inbox/a.png', filename: 'a.png' }],
+    snippets: [{ content: 'print(1)\n', filename: 'snippet-1.py' }],
+  }
+
+  beforeEach(() => {
+    order.length = 0
+  })
+
+  test('delivers text, then snippets, then files; the snippet obligation persists', async () => {
+    await seedSession()
+    const sup = makeSupervisor()
+    const result = await deliverFileReplyDurably(
+      { supervisor: sup, post: poster, files: fileDeps, snippets: makeSnippetDeps() },
+      reply,
+    )
+    expect(result).toEqual({
+      status: 'delivered',
+      ts: 'ts-1',
+      messagesSent: 1,
+      filesSent: 1,
+      snippetsSent: 1,
+    })
+    expect(order).toEqual(['r-1:0', 'r-1:snippet:0', 'r-1:file:0'])
+    // loadSession runs the obligation Zod schema, so this also proves the
+    // additive `snippet` field round-trips through disk.
+    const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
+    expect(obs.find((o) => o.id === 'r-1:snippet:0')).toMatchObject({
+      state: 'delivered',
+      uploadedFileId: 'F-snippet-1.py',
+      snippet: { content: 'print(1)\n', filename: 'snippet-1.py' },
+    })
+  })
+
+  test('a blocked snippet is marked dead and rethrown; the files after it never send', async () => {
+    await seedSession()
+    const sup = makeSupervisor()
+    await expect(
+      deliverFileReplyDurably(
+        {
+          supervisor: sup,
+          post: poster,
+          files: fileDeps,
+          snippets: makeSnippetDeps(new ExfilBlockedError('secret in snippet')),
+        },
+        reply,
+      ),
+    ).rejects.toBeInstanceOf(ExfilBlockedError)
+    expect(order).toEqual(['r-1:0'])
+    const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
+    expect(obs.find((o) => o.id === 'r-1:snippet:0')).toMatchObject({ state: 'dead' })
+  })
+
+  test('the inline send scans for duplicates from the recorded time, not from 0 (Greptile #333)', async () => {
+    // The thread already holds an OLDER snippet-1.py of the same byte length
+    // (an earlier reply's `print(0)`). The real adapter's dedup scan must not
+    // match it, or this reply's snippet is marked delivered and never sent.
+    await seedSession()
+    const sup = makeSupervisor()
+    const uploads: string[] = []
+    const client = {
+      conversations: {
+        replies: async () => ({
+          // 1_699_999_000 s is before the supervisor clock (1_700_000_000_000 ms).
+          messages: [
+            { ts: '1699999000.000100', files: [{ id: 'F-old', name: 'snippet-1.py', size: 9 }] },
+          ],
+        }),
+      },
+      filesUploadV2: async (args: Record<string, unknown>) => {
+        uploads.push(String(args.content))
+        return { files: [{ id: 'F-new' }] }
+      },
+    }
+    const snippetDeps = createSnippetSendDeps({
+      client: client as never,
+      assertNoSecretValues: () => {},
+      journalExfilBlock: () => {},
+    })
+    const result = await deliverFileReplyDurably(
+      { supervisor: sup, post: poster, files: fileDeps, snippets: snippetDeps },
+      { ...reply, files: [] },
+    )
+    expect(uploads).toEqual(['print(1)\n'])
+    expect(result).toEqual({
+      status: 'delivered',
+      ts: 'ts-1',
+      messagesSent: 1,
+      filesSent: 0,
+      snippetsSent: 1,
+    })
+    const obs = (await loadSession(tmpRoot, sessionPath(tmpRoot, key))).outbox ?? []
+    expect(obs.find((o) => o.id === 'r-1:snippet:0')).toMatchObject({ uploadedFileId: 'F-new' })
+  })
+
+  test('every inline obligation carries the time the supervisor recorded', async () => {
+    await seedSession()
+    const sup = makeSupervisor()
+    const seen: number[] = []
+    const snippetDeps: SnippetUploadDeps = {
+      guard: () => {},
+      findUploaded: async (ob) => {
+        seen.push(ob.createdAt)
+        return null
+      },
+      upload: async () => 'F-x',
+    }
+    const filesSeen: number[] = []
+    const files: FileUploadDeps = {
+      readAndGuard: async () => new Uint8Array([1]),
+      findUploaded: async (ob) => {
+        filesSeen.push(ob.createdAt)
+        return null
+      },
+      upload: async () => 'F-y',
+    }
+    await deliverFileReplyDurably(
+      { supervisor: sup, post: poster, files, snippets: snippetDeps },
+      reply,
+    )
+    expect(seen).toEqual([1_700_000_000_000])
+    expect(filesSeen).toEqual([1_700_000_000_000])
+  })
+
+  test('a snippet obligation without snippet deps is queued for the poller, not sent', async () => {
+    await seedSession()
+    const sup = makeSupervisor()
+    const result = await deliverFileReplyDurably(
+      { supervisor: sup, post: poster, files: fileDeps },
+      reply,
+    )
+    expect(result).toEqual({ status: 'queued', delivered: 1, pending: 2 })
+    expect(order).toEqual(['r-1:0'])
+    expect((await sup.pendingDeliveries()).map((o) => o.id)).toEqual([
+      'r-1:snippet:0',
+      'r-1:file:0',
+    ])
   })
 })
 

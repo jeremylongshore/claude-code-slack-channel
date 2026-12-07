@@ -285,6 +285,8 @@ export interface SessionHandle {
       payload: string
       blocks?: Array<Record<string, unknown>>
       upload?: { path: string; filename: string; comment?: string }
+      // ccsc-2kw — in-memory code-snippet upload.
+      snippet?: { content: string; filename: string }
     }[],
   ): Promise<void>
 
@@ -1545,6 +1547,8 @@ class ConcreteHandle implements SessionHandle {
       blocks?: Array<Record<string, unknown>>
       // ccsc-o7x.5 — when present, this is a durable FILE-upload obligation.
       upload?: { path: string; filename: string; comment?: string }
+      // ccsc-2kw — when present, this is a durable code-snippet upload.
+      snippet?: { content: string; filename: string }
     }[],
   ): Promise<void> {
     const now = this.clock()
@@ -1558,6 +1562,7 @@ class ConcreteHandle implements SessionHandle {
       createdAt: now,
       ...(reply.blocks !== undefined ? { blocks: reply.blocks } : {}),
       ...(reply.upload !== undefined ? { upload: reply.upload } : {}),
+      ...(reply.snippet !== undefined ? { snippet: reply.snippet } : {}),
     }))
     // One atomic save appends ALL obligations AND clears the in-flight marker:
     // a chunked reply's "turn done, N replies owed" is a single durable fact.
