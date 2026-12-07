@@ -8,6 +8,7 @@ filenames remain stable.
 
 - [001 — Slack channel release v0.8.0](001-RL-REPT-slack-channel-release-v0.8.0.md)
 - [002 — AcqPath integration assessment and decision](002-RA-REPT-acqpath-integration-assessment.md)
+- [003 — Microsoft Teams adapter: decision not to build](003-AT-DECR-microsoft-teams-adapter-no-go-2026-12-07.md)
 
 ## Existing reference and release records
 
@@ -39,5 +40,5 @@ filenames remain stable.
 ## Filing codes
 
 New numbered filenames follow `NNN-CC-ABCD-short-description.md`.
-`RA` means Reports and Analysis; `RL` means Research and Learning; `REPT`
-means report. Sequence numbers are allocated across the entire `000-docs/` tree.
+`RA` means Reports and Analysis; `RL` means Research and Learning; `AT` means
+Architecture and Technical; `REPT` means report; `DECR` means decision record. Sequence numbers are allocated across the entire `000-docs/` tree.
