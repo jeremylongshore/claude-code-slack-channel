@@ -85,6 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Docs
 
+- **Microsoft Teams: decided not to build** (#243): `000-docs/003-AT-DECR-microsoft-teams-adapter-no-go-2026-12-07.md` records the no-go. A Teams bot needs a publicly reachable endpoint, which removes the no-public-URL property, and thread-sticky and ambient engagement need an org-admin consent permission. The platform-neutral `gate()` refactor is not done because nothing would consume it. Reopens if a paying customer asks for Teams and provides a tenant to test in.
 - **README audit-key commands corrected**: the "Operator key lifecycle" block named `bun audit-key-cli.ts` with `verify` and `show` subcommands. That module has no entry point, and the CLI has only `init`, `rotate` and `help`. The block now shows `bun scripts/audit-key.ts`, including the flags `rotate` requires, and names the real key file, `~/.claude/channels/slack/audit.key.sops.yaml`, where it said `.env`.
 
 - **Required checks documented as enforced** (`ccsc-hxf`): `CONTRIBUTING.md` listed four required checks while branch protection on `main` enforced one. Branch protection now requires `Typecheck`, `gitleaks` and the CodeQL `Analyze` job with `strict: true`, and `CONTRIBUTING.md`, `AGENTS.md` and `CLAUDE.md` say exactly that. OpenSSF Scorecard is described as what it is, a scheduled scan that does not report on pull requests. `ARCHITECTURE.md` names the policy decision kind `require` (the result of a rule's `require_approval` effect), matching `policy.ts`.
