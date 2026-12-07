@@ -12134,18 +12134,21 @@ describe('verifyJournal', () => {
     rmSync(rawRoot, { recursive: true, force: true })
   })
 
-  async function writeN(count: number, kind = 'session.activate' as const) {
+  // The path is a parameter, not the shared `logPath`, so a test that
+  // outlives its timeout keeps writing to its own file instead of the
+  // one the next test's beforeEach just created (ccsc-8km).
+  async function writeN(path: string, count: number, padding = '') {
     const { JournalWriter } = await import('./journal.ts')
     const w = await JournalWriter.open({
-      path: logPath,
+      path,
       initialPrevHash: stableAnchor,
       now: () => fixedNow,
     })
     try {
       for (let i = 0; i < count; i++) {
         await w.writeEvent({
-          kind,
-          correlationId: `req-${i}`,
+          kind: 'session.activate',
+          correlationId: `req-${i}${padding}`,
         })
       }
     } finally {
@@ -12153,19 +12156,27 @@ describe('verifyJournal', () => {
     }
   }
 
-  test('ok over a clean 1000-event chain (end-to-end, ccsc-5pi.8)', async () => {
+  test('ok over a clean multi-event chain from the real writer (end-to-end, ccsc-5pi.8)', async () => {
+    // verifyJournal reads the whole file and applies the same checks to
+    // every line, so the chain's length exercises no extra code path. The
+    // cost of the old 1,000-event fixture was 1,000 fsyncs, which timed out
+    // on a busy disk (ccsc-8km). Forty events padded to about 4 KiB each
+    // give a file of the same order (~160 KiB) with forty fsyncs.
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(1000)
-    const result = await verifyJournal(logPath)
+    const path = logPath
+    const count = 40
+    await writeN(path, count, `-${'p'.repeat(4096)}`)
+    expect(statSync(path).size).toBeGreaterThan(count * 4096)
+    const result = await verifyJournal(path)
     expect(result.ok).toBe(true)
     if (result.ok) {
-      expect(result.eventsVerified).toBe(1000)
+      expect(result.eventsVerified).toBe(count)
     }
-  }, 15_000)
+  })
 
   test('ok over a small clean chain (3 events)', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3)
+    await writeN(logPath, 3)
     const result = await verifyJournal(logPath)
     expect(result.ok).toBe(true)
     if (result.ok) expect(result.eventsVerified).toBe(3)
@@ -12173,7 +12184,7 @@ describe('verifyJournal', () => {
 
   test('detects a body edit: flipping a byte in entry 42 breaks its hash', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(100)
+    await writeN(logPath, 100)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     const target = lines[41]! // 0-indexed → seq 42 since writer starts at seq 1
@@ -12194,7 +12205,7 @@ describe('verifyJournal', () => {
 
   test('detects a hash-field edit: flipping one char of stored hash breaks verification', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(10)
+    await writeN(logPath, 10)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     // Parse entry 5, swap one hex char in its `hash`, re-serialize.
@@ -12214,7 +12225,7 @@ describe('verifyJournal', () => {
 
   test('detects a prevHash edit: breaks the chain at the next event', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(5)
+    await writeN(logPath, 5)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     // Swap prevHash of entry 3. Entry 3 itself will fail hash-mismatch
@@ -12237,7 +12248,7 @@ describe('verifyJournal', () => {
 
   test('detects a reorder: swapping two lines breaks prevHash continuity', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(5)
+    await writeN(logPath, 5)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     // Swap lines 2 and 3.
@@ -12254,7 +12265,7 @@ describe('verifyJournal', () => {
 
   test('detects seq gap: deleting a middle line breaks monotonicity', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(5)
+    await writeN(logPath, 5)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     // Remove seq=3 entry. The next line has seq=4 but prevHash
@@ -12274,7 +12285,7 @@ describe('verifyJournal', () => {
 
   test('detects head truncation: shearing the seq=1 event is caught by the genesis-seq pin', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(4)
+    await writeN(logPath, 4)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     // Delete the genesis event (seq=1). The surviving prefix (seq=2..4)
@@ -12304,7 +12315,7 @@ describe('verifyJournal', () => {
 
   test('KNOWN LIMITATION (ccsc-x0t.2): v1 head-truncation + renumber + rechain verifies clean (no secret needed)', async () => {
     const { verifyJournal, canonicalJson, sha256Hex } = await import('./journal.ts')
-    await writeN(4) // keyless writer → unsigned v1 events, seq 1..4
+    await writeN(logPath, 4) // keyless writer → unsigned v1 events, seq 1..4
     const events = readFileSync(logPath, 'utf8')
       .split('\n')
       .filter(Boolean)
@@ -12375,13 +12386,13 @@ describe('verifyJournal', () => {
 
   test('pinnedGenesisHash: a clean chain verifies with the correct anchor', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3) // genesis prevHash === stableAnchor (writeN's initialPrevHash)
+    await writeN(logPath, 3) // genesis prevHash === stableAnchor (writeN's initialPrevHash)
     expect((await verifyJournal(logPath, { pinnedGenesisHash: stableAnchor })).ok).toBe(true)
   })
 
   test('pinnedGenesisHash: a wrong anchor fails at genesis', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3)
+    await writeN(logPath, 3)
     const result = await verifyJournal(logPath, { pinnedGenesisHash: 'b'.repeat(64) })
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.break.reason).toMatch(/genesis prevHash does not match/)
@@ -12389,7 +12400,7 @@ describe('verifyJournal', () => {
 
   test('pinnedGenesisHash: DEFEATS the v1 renumber+rechain that x0t.2 documented as residual', async () => {
     const { verifyJournal, canonicalJson, sha256Hex } = await import('./journal.ts')
-    await writeN(4)
+    await writeN(logPath, 4)
     const events = readFileSync(logPath, 'utf8')
       .split('\n')
       .filter(Boolean)
@@ -12416,7 +12427,7 @@ describe('verifyJournal', () => {
 
   test('v2FloorSeq: a v1 event at/after the floor is a downgrade break', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3) // unsigned v1 events, seq 1..3
+    await writeN(logPath, 3) // unsigned v1 events, seq 1..3
     const result = await verifyJournal(logPath, { v2FloorSeq: 2 })
     expect(result.ok).toBe(false)
     if (!result.ok) {
@@ -12427,7 +12438,7 @@ describe('verifyJournal', () => {
 
   test('v2FloorSeq: a floor above every seq leaves a v1 chain valid', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3)
+    await writeN(logPath, 3)
     expect((await verifyJournal(logPath, { v2FloorSeq: 10 })).ok).toBe(true)
   })
 
@@ -12446,7 +12457,7 @@ describe('verifyJournal', () => {
 
   test('parse error: invalid JSON on a middle line is reported with line number', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3)
+    await writeN(logPath, 3)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     lines[1] = 'NOT VALID JSON AT ALL'
@@ -12463,7 +12474,7 @@ describe('verifyJournal', () => {
 
   test('schema rejection: unknown EventKind surfaces as parse/schema error', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(2)
+    await writeN(logPath, 2)
     const content = readFileSync(logPath, 'utf8')
     const lines = content.split('\n').filter(Boolean)
     const parsed = JSON.parse(lines[0]!) as Record<string, unknown>
@@ -12480,7 +12491,7 @@ describe('verifyJournal', () => {
 
   test('tolerates the writer-produced trailing newline', async () => {
     const { verifyJournal } = await import('./journal.ts')
-    await writeN(3)
+    await writeN(logPath, 3)
     // Writer emits `JSON + "\n"` per event, so the file ends with a
     // trailing newline that split('\n') turns into an empty string.
     // The verifier must not flag that tail as structural damage.
