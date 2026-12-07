@@ -81,6 +81,7 @@ const MatchSpec = z.object({
   thread_ts:  z.string().optional(),        // Slack thread timestamp — schema-only in v0.5.x; Epic 29-B wires into evaluate()
   actor:      z.enum(['session_owner', 'claude_process']).optional(),
   argEquals:  z.record(z.string(), z.unknown()).optional(),
+  minActivity: z.object({ calls, windowMs }).optional(), // design (ccsc-ogq.2): see § Activity budget
 }).refine(hasAtLeastOneField, 'match must constrain at least one field')
 ```
 
@@ -561,6 +562,170 @@ moment of approval, not the moment of request.
 
 ---
 
+## Activity budget (ccsc-ogq.2)
+
+**Status: design, not yet in code.** This section is the contract the
+implementation PR is reviewed against. Until that PR merges, the schema does
+not know `minActivity`, and `MatchSpec` strips unknown fields rather than
+rejecting them. A rule whose only field is `minActivity` fails to load
+("match must constrain at least one field"). A rule that also has `channel`,
+`tool` or another field **loads with the budget silently removed**, so it
+matches every call its other fields match. Do not author budget rules before
+the implementation ships.
+
+### What it bounds, and what it cannot
+
+The request behind this section was "cap token spend per channel". This
+server cannot do that honestly. It is an MCP channel server: Claude Code never
+tells it how many tokens a turn used or what it cost, and no usage or cost
+field reaches `server.ts` or `lib.ts`. A dollar or token cap built here would
+be a guess presented as a control.
+
+What the bridge does see, exactly, is each **permission request** Claude Code
+relays to it: the `permission_request` notification that `evaluate()` already
+gates (see § Input-unavailable fail-safe for why that call site has no
+structured input). So the budget counts those requests, per channel, over a
+trailing time window. It bounds **activity**, not dollars. Runaway loops show
+up as a burst of permission requests, which is the case this is for.
+
+Two consequences an operator must know:
+
+- A tool Claude Code allows locally (an allow rule in its own settings) never
+  sends a permission request, so it is never counted and never stopped by a
+  budget. This is true of every policy rule today; the budget does not change
+  it.
+- The bridge's own outbound tools (`reply`, `react`, `edit_message`) are not
+  permission requests unless Claude Code asks for permission to call them, so
+  they are not counted either. Counting outbound messages is a separate
+  feature, not part of this one.
+
+### Shape: one match field, two ordinary rules
+
+No new effect and no fourth decision kind. A budget is a match condition:
+
+```jsonc
+"match": {
+  "minActivity": { "calls": 100, "windowMs": 3600000 }
+}
+```
+
+`minActivity` matches when the call's channel has had **at least `calls`
+earlier permission requests in the last `windowMs` milliseconds**. If the rule
+also names a `tool`, only earlier requests for that tool are counted. The request
+being evaluated is not counted in its own check, so `calls: 100` means the
+101st request in the window is the first to match. `calls` is an integer from
+1 to 100 000; `windowMs` is an integer from 1 second to 24 hours.
+
+A soft limit and a hard limit are then two rules an operator already knows how
+to write. The hard limit goes first, because the combining algorithm is
+first-applicable within a tier:
+
+```jsonc
+"policy": [
+  {
+    "id": "budget-hard",
+    "effect": "deny",
+    "reason": "channel activity budget exhausted for this hour",
+    "match": { "minActivity": { "calls": 100, "windowMs": 3600000 } }
+  },
+  {
+    "id": "budget-soft",
+    "effect": "require_approval",
+    "match": { "minActivity": { "calls": 50, "windowMs": 3600000 } }
+  }
+]
+```
+
+From request 51 in an hour a human is asked; from request 101 every request
+is denied until the window slides.
+
+The soft limit asks a human once per approval window, not once per request.
+`budget-soft` is an ordinary `require_approval` rule, so an approval is
+recorded for `(rule id, session)` and lasts `ttlMs` (default 5 minutes, see
+§ Approval flow integration). Requests in that session inside the window are
+then allowed without asking again. To ask more often, give the soft rule a
+short `ttlMs`, such as `60000`. The hard limit is a `deny`, which approvals
+never override, so it still applies from request 101.
+
+`minActivity` combines with the other match fields. Adding `"channel": "C123"`
+limits the rule to one channel. Adding `"tool": "Bash"` makes it a Bash
+budget: only Bash requests are counted, and only Bash requests are stopped, so
+other tools' traffic does not use up the Bash allowance. Without `channel`, the
+rule applies in every channel, and each channel is counted separately.
+
+`minActivity` alone satisfies the "match must constrain at least one field"
+check: a rule that says "deny everything in a channel past 100 requests an
+hour" is a meaningful rule.
+
+### Keeping `evaluate()` pure
+
+The count is an input, passed the same way approvals are:
+
+```ts
+interface EvaluateOptions {
+  approvals?: ReadonlyMap<ApprovalKey, { ttlExpires: number }>
+  requireAuthoredPolicy?: ReadonlySet<string>
+  /** activityKey(channel) → timestamps (epoch ms) of every earlier permission
+   *  request in the channel; activityKey(channel, tool) → those for one tool. */
+  activity?: ReadonlyMap<string, readonly number[]>
+}
+```
+
+`policy.ts` exports `activityKey(channel, tool?)` so the recorder and the
+evaluator build the same keys. For a rule without `tool`, `evaluate()` reads
+`activityKey(call.sessionKey.channel)`; for a rule with `tool`, it reads
+`activityKey(call.sessionKey.channel, rule.match.tool)`. It counts the
+timestamps that fall in `(now - windowMs, now]`. It never records anything. `minActivity` is an
+enforceable field, checked alongside `tool`, `channel`, `thread_ts` and
+`actor`, so it never produces an `indeterminate` outcome.
+
+**No budget configured means no change.** When `activity` is absent, or a
+channel has no entries, every count is zero and no `minActivity` rule can
+match (`calls` is at least 1). Existing policies evaluate exactly as before.
+
+### Recording, outside `evaluate()`
+
+`server.ts` keeps the timestamp lists: one per channel for all requests, and
+one per (channel, tool) for each tool that a loaded budget rule names. After
+every `evaluate()` on the permission relay, whatever the decision, it appends
+`now` to the channel's list and, if the requested tool is one a budget names,
+to that tool's list. It drops timestamps older than the longest `windowMs` any
+loaded rule uses (or keeps nothing when no rule uses `minActivity`). Denied and held
+requests count: an agent that keeps retrying after a deny keeps the window
+full, and the budget clears only once it stops.
+
+The record is in memory and resets on restart, the same posture as the mute
+store and the rate-limit store. A restart is an operator action and is in the
+journal. Each list is capped at the largest `calls` value among the loaded
+rules that read it, plus one, so memory is bounded by the policy, not by
+traffic.
+
+Every decision a budget rule produces is journaled like any other:
+`policy.deny` or `policy.require` with the rule id, so the audit log shows
+which budget fired and when.
+
+### Linters
+
+- **Shadowing** (`detectShadowing`): an earlier rule covers a later one on this
+  field when the earlier rule has no `minActivity`, or when both have it and
+  `earlier.calls <= later.calls` and `earlier.windowMs >= later.windowMs`.
+  (Any count that reaches `later.calls` in the shorter window also reaches
+  `earlier.calls` in the longer one.) The `tool` field keeps this sound: when
+  the earlier rule covers the later one on `tool`, it either has no `tool` and
+  counts a superset of requests, or names the same tool and counts the same
+  ones, so its count is never smaller. So listing `budget-soft` above
+  `budget-hard` produces a shadow warning, which is the mistake to catch.
+- **Intersection** (`matchesIntersect`): budget conditions can always hold at
+  the same time, so `minActivity` never makes two matches disjoint.
+- **Monotonicity**: follows from the covering rule. An existing deny without
+  `minActivity` covers a new budgeted `auto_approve`, so adding it is refused.
+  An existing budgeted deny does not cover an unbudgeted `auto_approve`, so it
+  does not block one.
+
+This adds invariant 10 (§ Invariants).
+
+---
+
 ## Relationship to other subsystems
 
 - **Inbound gate** runs before the evaluator. A denied inbound never
@@ -613,6 +778,9 @@ Every 29-A PR is checked against these.
    (`pathPrefix`/`argEquals`) is **indeterminate**, never silently no-match:
    a `deny`/`require_approval` rule fails safe to `require`; an `auto_approve`
    rule is skipped. Never fail-open at the gate.
+10. (Design, ccsc-ogq.2.) `evaluate()` reads activity counts and never writes them. A missing
+    `activity` option or channel entry counts as zero, so `minActivity` rules
+    cannot match and behaviour is unchanged.
 
 ---
 
