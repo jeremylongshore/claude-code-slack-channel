@@ -89,13 +89,28 @@ Ed25519 signing is still something Purview does not give a regulated buyer, so
 this is a positioning question rather than a blocker. Not re-verified, because
 it does not change the decision.
 
-## What would port unchanged
+## What would port, and what would still need changes
 
-The governance kernel has no Slack coupling: `policy.ts`, `journal.ts`,
-`supervisor.ts` and the idempotent-send contract in `lib.ts`
-(`makeIdempotentSend`, `deliveryIdempotencyKey`). A Teams transport would sit
-where `slack-delivery.ts` and the Socket Mode wiring in `server.ts` sit now. That
-is why the option stays cheap to reopen.
+The governance logic is reusable: `policy.ts`, `journal.ts`, `supervisor.ts` and
+the idempotent-send contract in `lib.ts` (`makeIdempotentSend`,
+`deliveryIdempotencyKey`). A Teams transport would sit where `slack-delivery.ts`
+and the Socket Mode wiring in `server.ts` sit now.
+
+Replacing the transport is not enough on its own. Three Slack assumptions sit
+inside that logic and would need changes:
+
+- **Policy identifiers.** `MatchSpec` in `policy.ts` accepts only Slack-shaped
+  values: `channel` must match `^[CD][A-Z0-9]+$` and `thread_ts` must be a
+  Slack timestamp. Teams conversation and message IDs would fail validation.
+- **Delivery retry.** The outbox drain in `supervisor.ts` decides whether to
+  retry a failed send from a Slack error code (`extractSlackErrorCode`,
+  `classifyDeliveryError`). Teams errors would need their own classifier.
+- **Session keys.** `SessionKey` is `(channel, thread)` in Slack terms, and the
+  state-directory layout follows it.
+
+None of these is large, and the journal's hash chain and signing have no
+Slack dependency. That is why the option stays cheap to reopen, though not
+free.
 
 ## Why the refactor has no consumer
 
@@ -117,6 +132,6 @@ it is when a second transport exists.
 
 - #243 closes with a link to this record. The epic and its four tasks close.
 - No code changes. `gate()` keeps reading Slack-shaped events.
-- If the trigger fires, start from this record: the kernel list above, the
-  ingress requirement, and the RSC consent step for engaged threads and ambient
-  channels.
+- If the trigger fires, start from this record: the reusable modules and the
+  three Slack assumptions above, the ingress requirement, and the RSC consent
+  step for engaged threads and ambient channels.
