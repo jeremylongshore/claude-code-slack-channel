@@ -10,6 +10,7 @@ filenames remain stable.
 - [002 — AcqPath integration assessment and decision](002-RA-REPT-acqpath-integration-assessment.md)
 - [003 — Microsoft Teams adapter: decision not to build](003-AT-DECR-microsoft-teams-adapter-no-go-2026-12-07.md)
 - [004 — Release review: v0.13.0](004-AA-REPT-claude-code-slack-channel-release-v0.13.0.md)
+- [005 — Agent context layer](005-AT-ARCH-agent-context-layer.md)
 
 ## Existing reference and release records
 
