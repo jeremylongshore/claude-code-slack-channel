@@ -21,6 +21,7 @@ Does giving a coding agent a language server, the code index or the module notes
   | `codeintel-required` | Told to start every question with the code-intel CLI |
   | `docs` | Told to read `000-docs/context/` and the Context layer section first (merged notes at `895afee`) |
 
+- **Repeating it.** [`recipe.md`](recipe.md) has the model IDs, commits, command, the shared prompt and each arm's added instructions.
 - **Scoring.** An independent agent applied a fixed prompt ([`scorer.md`](scorer.md)) and the key's own per-question rule. Per-run verdicts are in [`scores.json`](scores.json) and raw answers in [`answers.json`](answers.json). Tool calls, time, cost and tokens come from each session's own result record ([`metrics.json`](metrics.json)).
 
 ## Results
