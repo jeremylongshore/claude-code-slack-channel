@@ -54,6 +54,7 @@ Tool arguments come from Claude, so they are untrusted: `chat_id`, `thread_ts`, 
 
 ## Common mistakes
 
+- Counting `scrubToolResult()` as an outbound guard. It runs on each tool handler's return value, after the Slack call has already happened, and it redacts secret values from the text going back to Claude. It never stops a post. The checks a reply passes before it is posted are the ones under Invariants.
 - Calling the lib `assertSendable()` with only a path. Without the stateRoot argument, the state-dir block is skipped, so state files under an allowlisted root become sendable. Use `ctx.assertSendable` or the server wrapper.
 - Sending to Slack from a new tool or path without the outbound gate, the secret guard and journaling. Copy the `gateReplyOutbound()` pattern.
 - Splitting or rewriting text before the secret guard has run on the full text and blocks.
