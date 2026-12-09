@@ -104,7 +104,7 @@ describe('missingCitations', () => {
 })
 
 describe('sourceFiles', () => {
-  test('lists root, features/ and scripts/ TypeScript files and skips declarations and other files', () => {
+  test('lists root and scripts/ production TypeScript and skips tests, features/, declarations and other files', () => {
     const root = fixtureRepo({
       'lib.ts': '',
       'types.d.ts': '',
@@ -112,13 +112,10 @@ describe('sourceFiles', () => {
       'features/steps/gate.ts': '',
       'scripts/tool.ts': '',
       'scripts/build.mjs': '',
+      'server.test.ts': '',
       'other/ignored.ts': '',
     })
-    expect(sourceFiles(root).sort()).toEqual([
-      'features/steps/gate.ts',
-      'lib.ts',
-      'scripts/tool.ts',
-    ])
+    expect(sourceFiles(root).sort()).toEqual(['lib.ts', 'scripts/tool.ts'])
   })
 
   test('tolerates a repo without features/ or scripts/', () => {
@@ -147,8 +144,19 @@ describe('run', () => {
     const result = run(root, 'notes')
     expect(result.exitCode).toBe(1)
     expect(result.errors).toEqual([
-      'notes/a.md: `gate` is not declared in any root, features/ or scripts/ TypeScript file',
+      'notes/a.md: `gate` is not declared in any production TypeScript file (root or scripts/, tests excluded)',
     ])
+  })
+
+  test('a test file declaring the same name does not hide a renamed production symbol', () => {
+    const root = fixtureRepo({
+      'server.ts': 'export const ReplyInputRenamed = {}',
+      'server.test.ts': 'const ReplyInput = {}',
+      'notes/a.md': 'Validated by `ReplyInput`.',
+    })
+    const result = run(root, 'notes')
+    expect(result.exitCode).toBe(1)
+    expect(result.errors).toHaveLength(1)
   })
 
   test('fails when there are no notes to check', () => {

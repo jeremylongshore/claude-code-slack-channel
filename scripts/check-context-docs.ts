@@ -74,12 +74,18 @@ export function missingCitations(
   return missing
 }
 
-const isSource = (f: string): boolean => f.endsWith('.ts') && !f.endsWith('.d.ts')
+const isSource = (f: string): boolean =>
+  f.endsWith('.ts') && !f.endsWith('.d.ts') && !f.endsWith('.test.ts')
 
-/** Root `*.ts` files plus every `*.ts` under `features/` and `scripts/`, relative to `root`. */
+/**
+ * Production TypeScript the notes may cite: root `*.ts` and every `*.ts` under `scripts/`, relative to
+ * `root`. Test files and the Gherkin glue under `features/` are left out on purpose: a test that
+ * declares its own copy of a name (server.test.ts has its own `ReplyInput`) must not keep a citation
+ * of a renamed production symbol passing.
+ */
 export function sourceFiles(root: string): string[] {
   const files = readdirSync(root).filter(isSource)
-  for (const dir of ['features', 'scripts']) {
+  for (const dir of ['scripts']) {
     if (!existsSync(join(root, dir))) continue
     for (const entry of readdirSync(join(root, dir), { recursive: true }) as string[]) {
       if (isSource(entry)) files.push(join(dir, entry))
@@ -105,7 +111,7 @@ export function run(
   const missing = missingCitations(docs, declared)
   const errors = missing.map(
     (m) =>
-      `${m.doc}: \`${m.symbol}\` is not declared in any root, features/ or scripts/ TypeScript file`,
+      `${m.doc}: \`${m.symbol}\` is not declared in any production TypeScript file (root or scripts/, tests excluded)`,
   )
   const cited = docs.reduce((n, d) => n + citedSymbols(d.text).length, 0)
   const summary = `check-context-docs: ${docs.length} notes, ${cited} symbol citations, ${missing.length} missing`

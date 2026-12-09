@@ -28,7 +28,7 @@ Decide, for every Slack message event, whether it reaches Claude (`deliver`), ge
 - **Rate limits apply to peer bots only;** humans never touch the store. A config with count or windowMs ≤ 0 disables that limit (checked both in `handleBotEvent()` and in the store). A dropped message is not recorded in the window.
 - **Every drop carries a reason.** All drop returns in `lib.ts` set a `GateDropReason`; `handleMessage()` journals each as `gate.inbound.drop` with that reason.
 - **Mention-to-engage** (`handleChannelEvent()`): on a requireMention channel, `isMentioned()` must be true, unless the message is from a human and its session thread (`deliveredThreadKey()` of channel and `thread_ts ?? ts`) is in `engagedThreads`. Peer bots are never sticky. `isMentioned()` trusts `rich_text` blocks when present and ignores mentions inside code blocks and quotes (`richTextMentionsBot()`); it falls back to a `<@id>` substring only when no `rich_text` block exists.
-- Only `deliverEvent()` adds to `engagedThreads` (via `recordEngagedThread()`, capped at `MAX_ENGAGED_THREADS`), and only for human deliveries.
+- Only two paths add to `engagedThreads`, both through `recordEngagedThread()` (capped at `MAX_ENGAGED_THREADS`): `deliverEvent()` for human message deliveries, and `deliverButtonClick()` for button clicks.
 - Channel policy lookups go through `getChannelPolicy()` (own-property check), never a bare `access.channels[id]`.
 
 ## Security boundary
@@ -56,7 +56,7 @@ All of the raw Slack event is untrusted: text, blocks, `bot_profile`, `thread_ts
 - Adding a branch to `handleBotEvent()`: it sits at cyclomatic 28 against the crap-score ceiling of 30, and `deliverEvent()` in `server.ts` is at 29. Extract a helper instead.
 - Calling the lib `gate()` directly from new server code. That skips the stores and the engaged-thread set, which silently turns off mutes, rate limits and stickiness (they are optional in `GateOptions`).
 - Keying allowBotIds, mutes or rate limits on `ev.bot_id`. They all key on `ev.user`, the bot's user id, which is also what `parseSlackMention()` returns.
-- Making peer bots sticky, or recording engagement in the gate. Engagement is written only by `deliverEvent()`.
+- Making peer bots sticky, or recording engagement in the gate. Engagement is written only by `deliverEvent()` and `deliverButtonClick()`.
 - Returning a drop without a `GateDropReason`, or adding a reason without extending that type.
 - Editing a scenario in `features/inbound_gate.feature`. It is engineer-owned and pinned in `.harness-hash`; add step glue only.
 - Changing `lib.ts` or `server.ts` without running `node scripts/build-runtime.mjs` and committing the regenerated runtime bundle. CI's bundle check fails otherwise.

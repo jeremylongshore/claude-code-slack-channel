@@ -13,12 +13,21 @@ home="${CODE_INTEL_HOME:-}"
 command -v node >/dev/null 2>&1 || exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 [ -d node_modules/typescript ] || exit 0
+if ! command -v timeout >/dev/null 2>&1 || ! command -v setsid >/dev/null 2>&1; then
+  echo "code-intel: installed, but this host lacks timeout or setsid, so the session-start check is skipped"
+  exit 0
+fi
 
-if out=$(timeout 3 node "$home/code-intel.mjs" status --brief 2>/dev/null); then
+out=$(timeout 3 node "$home/code-intel.mjs" status --brief 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ]; then
   printf '%s\n' "$out"
-else
+elif [ "$rc" -eq 124 ]; then
   (setsid node "$home/code-intel.mjs" status >/dev/null 2>&1 &)
   echo "code-intel: index is warming in the background (cold cache)"
+else
+  echo "code-intel: status failed (exit $rc): $(printf '%s' "$out" | tail -n 1)"
+  exit 0
 fi
 echo "Code questions: node \$CODE_INTEL_HOME/code-intel.mjs def|callers|tests|impact|auth|similar NAME. Module notes: 000-docs/context/."
 exit 0
