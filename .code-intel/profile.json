@@ -126,6 +126,13 @@
         "reason": "Gherkin acceptance contract, pinned by .harness-hash: engineer-owned, re-pin after review"
       },
       {
+        "glob": "features/jcs-vectors.json",
+        "packages": [
+          "root"
+        ],
+        "reason": "RFC 8785 canonicalisation vectors for audit-event signing, pinned by .harness-hash: run features/jcs-interop.test.ts and the full suite, re-pin after review"
+      },
+      {
         "glob": ".github/workflows/**",
         "packages": [
           "root"
