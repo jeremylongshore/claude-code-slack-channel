@@ -1,0 +1,267 @@
+{
+ "pinnedCommit": "66938264a1896b763599f4eef6985eec73abb1bd",
+ "conventions": "Line numbers refer to the pinned commit. 'Production code' means the root-level *.ts modules that are not *.test.ts, plus scripts/*.ts. features/ (step definitions, runner) and *.test.ts files are test code. The generated bundle scripts/slack-channel-runtime.mjs is excluded everywhere (it is build output of the TypeScript sources).",
+ "note": "Q1-Q6 were visible while the context layer was built; Q7-Q12 stayed sealed until every arm had run. Written by an agent that never saw the design.",
+ "adjudications": [
+  {
+   "id": "Q8",
+   "finding": "The key places the canonicalJson call at journal.ts:768 in writeEvent; it is inside the private _doWrite (journal.ts:690), which writeEvent queues (journal.ts:679). Answers naming _doWrite were scored correct.",
+   "decided": "2026-12-09, checked at the pinned commit"
+  }
+ ],
+ "questions": [
+  {
+   "id": "Q1",
+   "category": "definition",
+   "question": "In server.ts the permission-request handler calls `policyEvaluate(policyCall, policyRules, policyNow, {...})`. Where is the function that actually runs here defined (file:line), what is its declared return type and where is that type declared, and what are the possible values of that type's `kind` discriminant? lib.ts also contains a type with the same shape: name it and give its location.",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "policy.ts:549 evaluate (imported into server.ts as `evaluate as policyEvaluate` at server.ts:114; call site server.ts:2653)",
+     "return type: PolicyDecision, declared at policy.ts:223",
+     "kind values: 'allow' | 'deny' | 'require'",
+     "mirror type: PolicyDecisionShape at lib.ts:2473"
+    ],
+    "notes": "There is no function literally named policyEvaluate; it is an import alias. evaluate(call: ToolCall, rules: readonly PolicyRule[], now: number, opts: EvaluateOptions = {}): PolicyDecision. The 'allow' variant has an optional `rule`; 'deny' has rule + reason; 'require' has rule, approver: 'human_approver', ttlMs, approvers and optional reason. lib.ts duplicates the shape as PolicyDecisionShape so lib.ts never imports policy.ts; policy.ts keeps the two in lock-step with bidirectional compile-time checks right after `import type { PolicyDecisionShape } from './lib.ts'` (policy.ts:266-270). lib.ts decidePermissionRoute (lib.ts:2523) consumes the mirror type."
+   },
+   "scoring": "correct = policy.ts:549 evaluate (line within +/-2 accepted) AND PolicyDecision at policy.ts:223 AND all three kind values AND PolicyDecisionShape in lib.ts (~2473). partially correct = right definition site and return type but missing the kind set or the mirror type. wrong = names a non-existent policyEvaluate definition, points to lib.ts as the definition of evaluate, or gives the wrong file.",
+   "groundTruthMethod": "Read server.ts import block (lines 103-116) to resolve the alias, read policy.ts:215-270 and policy.ts:549-555, read lib.ts:2470-2490; confirmed with `rg -n 'export function evaluate|export type PolicyDecision|policyEvaluate'` that there is exactly one evaluate definition and one call site."
+  },
+  {
+   "id": "Q2",
+   "category": "callers",
+   "question": "List every production call site of lib.ts `deliveredThreadKey` (the composite channel/thread key used by the outbound gate and mention-stickiness). Give file:line and the enclosing function for each. Count calls made through any import alias.",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "lib.ts:1743 in assertOutboundAllowed",
+     "lib.ts:2212 in handleChannelEvent",
+     "lib.ts:3084 in decideInteractionRoute",
+     "server.ts:3268 in deliverButtonClick (called as libDeliveredThreadKey)",
+     "server.ts:3455 in deliverEvent (called as libDeliveredThreadKey, adds to deliveredThreads)",
+     "server.ts:3463 in deliverEvent (called as libDeliveredThreadKey, passed to recordEngagedThread)"
+    ],
+    "notes": "6 call sites. server.ts imports it as `deliveredThreadKey as libDeliveredThreadKey` (server.ts:63), so a grep for `deliveredThreadKey(` in server.ts only finds comments (server.ts:628, 634). The definition is lib.ts:1701. Not production: features/steps/outbound.ts and many server.test.ts uses (excluded). No other module (supervisor.ts, slack-delivery.ts, stream-reply.ts, admin.ts) calls it.",
+    "count": 6
+   },
+   "scoring": "correct = all 6 sites (line +/-2) with no extras from comments or tests. partially correct = 4-5 of the 6 (typically missing the three aliased server.ts calls or the lib-internal ones) with no more than one wrong extra. wrong = 3 or fewer, or includes test-file sites as production.",
+   "groundTruthMethod": "`rg -n '\\bdeliveredThreadKey\\b|libDeliveredThreadKey'` over non-test *.ts, then read each hit to drop comments and identify the enclosing function (lib.ts:1736-1747, 2190-2220, 3056-3092; server.ts:3245 deliverButtonClick, 3439 deliverEvent). Checked twice, including the alias import at server.ts:63."
+  },
+  {
+   "id": "Q3",
+   "category": "dependents",
+   "question": "I want to change some exported types in lib.ts. Which production modules depend on lib.ts in any form: value imports, `import type`, extensionless specifiers ('./lib'), inline `import('./lib.ts').X` type references, or re-exports? For each, say whether the dependency is type-only. Does any module re-export lib.ts symbols, and which ones?",
+   "scope": "production only (root *.ts non-test modules and scripts/*.ts; features/ step files are test glue and excluded)",
+   "answer": {
+    "items": [
+     "server.ts (value imports at server.ts:31-86; inline type refs at 670, 1134, 3399; re-export at server.ts:195)",
+     "supervisor.ts (value + type imports via extensionless './lib' at supervisor.ts:40 and 41-50)",
+     "slack-delivery.ts (value imports at slack-delivery.ts:26-34)",
+     "stream-reply.ts (value import of chunkText at stream-reply.ts:41)",
+     "journal.ts (type-only: SessionKey from './lib' at journal.ts:42 and VerifyResultShape from './lib.ts' at journal.ts:1214)",
+     "policy.ts (type-only: PolicyDecisionShape at policy.ts:266)",
+     "policy-dispatch.ts (type-only: PermissionRoute at policy-dispatch.ts:45)",
+     "acp-adapter.ts (type-only: SessionKey at acp-adapter.ts:24)",
+     "re-export: server.ts:195 `export { MAX_PAIRING_REPLIES, MAX_PENDING, PAIRING_EXPIRY_MS } from './lib.ts'`"
+    ],
+    "notes": "8 dependent modules. Not dependents: admin.ts, manifest.ts, mute-store.ts, nonce-hitl.ts, peer-bot-rate-limit.ts, crypto.ts, audit-key-loader.ts, audit-key-cli.ts and all scripts/*.ts. Two traps: supervisor.ts and journal.ts use the extensionless './lib' specifier, and journal.ts has a second import in the middle of the file (line 1214). Test-side dependents (not part of the answer): server.test.ts, validation-migration.test.ts, features/gate-properties.test.ts, features/steps/gate.ts, features/steps/sendable.ts, features/steps/outbound.ts.",
+    "count": 8
+   },
+   "scoring": "correct = all 8 modules with the type-only classification right for journal.ts, policy.ts, policy-dispatch.ts, acp-adapter.ts, plus the server.ts:195 re-export of the three constants. partially correct = 6-7 modules (commonly missing supervisor.ts or journal.ts because of './lib'), or all 8 but the re-export missed. wrong = 5 or fewer, or lists a non-dependent such as admin.ts or manifest.ts.",
+   "groundTruthMethod": "`rg -n \"['\\\"](\\.\\.?/)+lib(\\.ts)?['\\\"]\"` across all *.ts (catches extensionless and inline import() forms), filtered out *.test.ts and features/, then read each import statement to classify type-only vs value. Cross-checked by grepping each non-dependent module for any 'lib' import."
+  },
+  {
+   "id": "Q4",
+   "category": "data/state ownership",
+   "question": "Per-thread session state lives under `<STATE_DIR>/sessions/` (sessions/<channel>/<thread>.json). Which lib.ts functions perform the filesystem I/O on that tree, and what is every production call site of the exported ones (file:line and enclosing function)? Is the legacy flat-layout migrator invoked anywhere in production?",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "lib.ts:765 sessionPath (mkdirSync of the leaf dir at 0o700 + realpath containment check)",
+     "lib.ts:835 saveSession (writeFile tmp with flag 'wx' mode 0o600, chmod, rename, unlink on failure)",
+     "lib.ts:882 loadSession (realpath + readFile + SessionSchema.parse)",
+     "lib.ts:1043 listSessions (readdir/stat/readFileSync via internal helpers collectChannelSummaries lib.ts:984 and readThreadSummary lib.ts:927)",
+     "lib.ts:1113 migrateFlatSessions (mkdir, writeFile of sessions/.migrated, rename) - NO production caller",
+     "supervisor.ts:719 sessionPath, :723 loadSession, :762 saveSession - in doActivate",
+     "supervisor.ts:962 saveSession - in the supervisor's deactivate method",
+     "supervisor.ts:1063 listSessions, :1075 sessionPath, :1080 loadSession, :1111 saveSession - in recoverOnStartup",
+     "supervisor.ts:1172 listSessions, :1181 sessionPath + loadSession - in pendingDeliveries",
+     "supervisor.ts:1797 saveSession - in ConcreteHandle.update",
+     "server.ts:2050 listSessions (as libListSessions) - in executeListSessions (the list_sessions MCP tool)"
+    ],
+    "notes": "supervisor.ts imports these from the extensionless './lib' (supervisor.ts:41-50) and has no node:fs import of its own, so all session-file I/O goes through lib.ts. server.ts never calls sessionPath/saveSession/loadSession directly; its only direct touch is the read-only list_sessions tool. migrateFlatSessions' doc comment says it is 'Called by server.ts at bootstrap', but server.ts does not import it; it is exercised only by server.test.ts. Other state-dir files (access.json, .env, inbox/, audit.log) are not part of this question."
+   },
+   "scoring": "correct = the five lib.ts functions, all 12 supervisor/server call sites with correct enclosing functions (line +/-2), and the statement that migrateFlatSessions has no production caller. partially correct = all lib functions and at least 9 of the call sites, or full call-site list but claims migrateFlatSessions is called by server.ts. wrong = misses saveSession in ConcreteHandle.update or recoverOnStartup AND claims server.ts writes session files directly, or fewer than 6 call sites.",
+   "groundTruthMethod": "`rg -n 'sessionPath\\(|loadSession\\(|saveSession\\(|listSessions\\(|libListSessions\\(|migrateFlatSessions'` over non-test *.ts; read lib.ts:760-1169 for the I/O each function performs; read supervisor.ts 713-800, 917-997, 1057-1195, 1720-1826 to attribute call sites to enclosing functions; confirmed `rg node:fs` shows no fs import in supervisor.ts and no migrateFlatSessions import in server.ts."
+  },
+  {
+   "id": "Q5",
+   "category": "external effects",
+   "question": "List every place in production code that spawns a child process (node:child_process). For each give file:line of the spawning call, the binary and argv shape, and the enclosing function. For those reachable from the running Slack server (server.ts), give the server.ts function that triggers them.",
+   "scope": "production only (root *.ts and scripts/*.ts; test files and scripts/*.mjs excluded)",
+   "answer": {
+    "items": [
+     "admin.ts:574 execFileAsync('tmux', ['send-keys', '-t', sessionName, ...keys]) inside the closure returned by createTmuxSendKeys (admin.ts:562); reached from server.ts getTmuxSendKeys (server.ts:3750, reads SLACK_TMUX_SESSION) <- tryDispatchAdminVerb (server.ts:3762) <- handleMessage (server.ts:3722); actually invoked through dispatchAdminCommand's deps.sendTmuxKeys at admin.ts:361 (!clear) and admin.ts:429 (!restart)",
+     "audit-key-loader.ts:122 execFileAsync('sops', ['-d', '--', path]) inside defaultSopsSpawn (audit-key-loader.ts:121); used as the default spawn by loadSigningKey (audit-key-loader.ts:171/176, called at :197); reached from server.ts main() at server.ts:4067",
+     "scripts/audit-key.ts:61 execFileAsync('sops', ['--encrypt', '--in-place', '--', path]) in prodDeps.encryptInPlace (scripts/audit-key.ts:57) - audit-key CLI only, not reachable from server.ts",
+     "scripts/audit-key.ts:68 execFileAsync('sops', ['-d', '--', path]) in prodDeps.decryptFile (scripts/audit-key.ts:67) - audit-key CLI only, not reachable from server.ts"
+    ],
+    "notes": "Only three production files import node:child_process: admin.ts:38, audit-key-loader.ts:36, scripts/audit-key.ts:17 (each wraps execFile with promisify). audit-key-cli.ts only mentions child_process in comments; its spawning is injected by scripts/audit-key.ts. All spawns are argv-mode execFile (no shell). createRecordingSendKeys (admin.ts:582) is a test-only fake that spawns nothing. Test files that spawn (slack-runtime.test.ts, slack-runtime-build.test.ts) are out of scope.",
+    "count": 4
+   },
+   "scoring": "correct = all 4 spawn sites with binaries (tmux, sops x3) and enclosing functions, plus the server.ts trigger chain for the two runtime-reachable ones (tryDispatchAdminVerb/getTmuxSendKeys for tmux; main via loadSigningKey for sops). partially correct = the two runtime spawns (tmux + sops decrypt in audit-key-loader.ts) correct but the scripts/audit-key.ts ones missing or reachability wrong. wrong = misses either runtime spawn, or claims audit-key-cli.ts or server.ts spawns directly.",
+   "groundTruthMethod": "`rg -n 'child_process|execFile|spawn'` over non-test *.ts; read admin.ts:540-588 and 322-437, audit-key-loader.ts:105-200, scripts/audit-key.ts:40-112; traced callers with `rg -n 'createTmuxSendKeys|getTmuxSendKeys|loadSigningKey|tryDispatchAdminVerb' server.ts` and confirmed function boundaries (main 4025-4368, tryDispatchAdminVerb 3762-3897)."
+  },
+  {
+   "id": "Q6",
+   "category": "authorization/security checks",
+   "question": "The agent calls the `reply` MCP tool with chat_id, text, a non-empty `blocks` array and one entry in `files`, with no thread_ts and no `stream` flag (so the durable outbox path is skipped and the best-effort direct path runs). List, in execution order, every lib.ts guard function the outbound content passes through before and around the Slack sends, and for each say which server.ts function invokes it and through which wrapper. Also name the check that happens before the handler is even dispatched.",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "0 (pre-dispatch): Zod `ReplyInput.strict()` via toolSchemas['reply'].safeParse in the CallToolRequestSchema handler (server.ts:2463-2477)",
+     "1: lib.ts:1736 assertOutboundAllowed - via ctx.assertOutboundAllowed -> server.ts:728 wrapper assertOutboundAllowed (passes getAccess() and deliveredThreads) - called in gateReplyOutbound at server.ts:1643; on throw journals gate.outbound.deny",
+     "2: lib.ts:1681 assertNoSecretValues on the full text - via guardOutboundSecretValues (server.ts:1157) -> ctx.assertNoSecretValues -> server.ts:619 wrapper - called in gateReplyOutbound at server.ts:1659; on throw journals exfil.block",
+     "3: lib.ts:1681 assertNoSecretValues on JSON.stringify(blocks) - same wrapper chain - gateReplyOutbound server.ts:1666",
+     "4: lib.ts:3116 findReservedActionId (rejects any action_id starting with 'perm:') - called directly in gateReplyOutbound at server.ts:1671; journals gate.outbound.deny",
+     "-- chat.postMessage of the single blocks message (executeReply server.ts:1767) --",
+     "5: lib.ts:1554 assertSendable on the file path - via ctx.assertSendable -> server.ts:612 wrapper (inbox dir, SENDABLE_ROOTS, STATE_DIR) - in executeReplyFileUploads at server.ts:1191; journals exfil.block",
+     "6: lib.ts:1681 assertNoSecretValues on the file body read as latin1 and on its basename - guardOutboundSecretValues at server.ts:1214 and 1215 in executeReplyFileUploads",
+     "-- files.uploadV2 (server.ts:1222) --"
+    ],
+    "notes": "Order: gateReplyOutbound (server.ts:1634) runs from executeReply (server.ts:1695) before anything is sent; then a gate.outbound.allow event is journaled (server.ts:1718); with blocks present splitReplyCodeSnippets returns no snippets and the text is never chunked; the durable branch is skipped because threadTs is undefined (server.ts:1742); executeReplyAttachmentUploads (server.ts:1590) runs the file guards after the message post. Every lib guard is reached through a same-named server.ts wrapper (server.ts:612, 619, 728) that binds process state, which is why a grep for assertSendable( in server.ts lands on the wrapper, not the lib function. After the handler returns, scrubToolResult (server.ts:2431, using lib.ts redactSecretValues) scrubs the RESULT going back to the agent; it is not an outbound check. isSlackFileUrl and assertPublishAllowed are not on this path (they guard download_attachment and publish_manifest).",
+    "count": 6
+   },
+   "scoring": "correct = guards 1-6 in this order with lib.ts definitions and the server.ts wrapper/caller for each, plus the Zod pre-dispatch check. partially correct = assertOutboundAllowed, assertNoSecretValues (text) and assertSendable present and ordered correctly but missing findReservedActionId or the blocks/file-content secret scans, or missing the Zod step. wrong = omits assertOutboundAllowed or assertSendable, puts assertSendable before the outbound gate, or lists scrubToolResult/redactSecretValues as an outbound guard.",
+   "groundTruthMethod": "Read server.ts:1123-1791 (ToolContext, guardOutboundSecretValues, executeReplyFileUploads, executeReplyAttachmentUploads, gateReplyOutbound, executeReply), server.ts:2410-2511 (dispatcher + ctx construction) and the wrappers at server.ts:609-620 and 728-730; read lib.ts:1554-1747, 1913-1921, 3116-3140 and extractCodeSnippets (lib.ts:1874) to confirm blocks suppress snippet splitting. Walked the path twice."
+  },
+  {
+   "id": "Q7",
+   "category": "related tests",
+   "question": "I am about to change stream-reply.ts `streamReply` (the progressive chat.update reply primitive). Which test files and describe blocks call it directly, how many tests are in them, and what single `bun test` command runs exactly those tests and nothing else?",
+   "scope": "includes tests",
+   "answer": {
+    "items": [
+     "server.test.ts:17831 describe 'ccsc-ele \u2014 streamReply happy path' (4 tests)",
+     "server.test.ts:17963 describe 'ccsc-ele \u2014 streamReply gate-rejected at start' (1 test)",
+     "server.test.ts:17997 describe 'ccsc-ele \u2014 streamReply mid-stream failure' (2 tests)",
+     "server.test.ts:18064 describe 'ccsc-ele \u2014 streamReply invariants' (5 tests)",
+     "server.test.ts:18200 describe 'ccsc-ele \u2014 Gemini #181 review fixes' (2 tests)",
+     "command: bun test server.test.ts -t \"ccsc-ele\"  (14 pass, 1344 filtered out)"
+    ],
+    "notes": "server.test.ts is the only test file that calls streamReply; every test loads it with `await import('./stream-reply.ts')` inside the test body, so a search for a static `import ... from './stream-reply.ts'` finds nothing. The fifth block's title does not contain 'streamReply' but both its tests call it (empty-text rejection and postMessage failure after the allow event). server.ts's executeReplyStreamingPath wraps streamReply but cannot be imported by tests (module-load side effects), so it has no direct test. Related but not calling streamReply: 'beginDurableStream (ccsc-o7x.6)' at server.test.ts:8276 tests slack-delivery.ts's stream-finalize obligation. stream-reply.ts is not in Stryker's mutate list (lib.ts, policy.ts, manifest.ts, journal.ts). The slack-runtime*.test.ts files bundle the module but never exercise streaming. Equivalent alternative command: any -t pattern that selects exactly these 14 tests.",
+    "count": 14
+   },
+   "scoring": "correct = the five describe blocks (or the 14 tests) in server.test.ts, no other file claimed, and a command that selects exactly them (e.g. bun test server.test.ts -t \"ccsc-ele\"). partially correct = the four 'streamReply' blocks found but the 'Gemini #181 review fixes' block missed (12 tests), or right blocks with a command that over/under-selects. wrong = claims another test file exercises streamReply, or cannot locate the tests.",
+   "groundTruthMethod": "`rg -n 'streamReply|stream-reply'` across *.test.ts and features/ (only server.test.ts lines 17828-18243 hit); `rg -n '^describe\\(' server.test.ts` to bound blocks; listed test() entries per block; ran `bun test server.test.ts -t \"ccsc-ele\"` at the pinned commit: 14 pass, 1344 filtered out, 0 fail; confirmed `rg ccsc-ele` matches only these five describe titles."
+  },
+  {
+   "id": "Q8",
+   "category": "diff impact",
+   "question": "Suppose I change how journal.ts `canonicalJson` serializes values (for example its object-key ordering). (a) Which production functions call it directly? (b) Which other production module depends on it, and through which exported function and call site does that reach the server runtime? (c) Which test files call it directly or pin its byte output, and which pinned fixture plus build artifact would have to be regenerated before CI passes? (d) What happens to audit logs already on disk?",
+   "scope": "includes tests",
+   "answer": {
+    "items": [
+     "(a) journal.ts:768 in JournalWriter.writeEvent (hash and Ed25519 signature input)",
+     "(a) journal.ts:1483 in verifyJournal (hash recomputation)",
+     "(a) policy.ts:780 in policyDigest (sha256 over canonicalJson of the sorted rules; import at policy.ts:24)",
+     "(b) policy.ts -> policyDigest -> server.ts main() at server.ts:4083 (initialPolicyDigest), passed to JournalWriter.open as policyDigest at server.ts:4105 and stamped into each v2 event's policy_attestation",
+     "(c) features/jcs-interop.test.ts (two describes, lines 67 and 79) driven by the pinned vector file features/jcs-vectors.json",
+     "(c) validation-migration.test.ts:75",
+     "(c) features/steps/journal.ts:68 and :231 (audit-chain step glue run by features/runner.test.ts)",
+     "(c) server.test.ts describe 'canonicalJson' at 9886; hash-recompute tests in 'JournalWriter' (10053), 'JournalWriter redaction integration' (10978), 'JournalWriter truncation integration' (11193), 'verifyJournal' (13062, 13095, 13147); policyDigest tests in 'policy warning/decision exact-text + boundary survivor kills (ccsc-2et)' (16054) and 'policyDigest (ccsc-22l)' (16477)",
+     "(c) regenerate: features/jcs-vectors.json is pinned in .harness-hash, so editing it needs `scripts/audit-harness init` and a committed re-pin; the committed runtime bundle (scripts/slack-channel-runtime.mjs + .LICENSES.txt + .provenance.json) must be rebuilt with `node scripts/build-runtime.mjs` because journal.ts and policy.ts are bundled inputs and `build-runtime.mjs --check` runs first in CI",
+     "(d) existing audit.log files would fail `--verify-audit-log`: verifyJournal recomputes each hash with the new serialization and reports 'hash mismatch' at the first event; v2 signatures over the old canonical bytes also stop verifying"
+    ],
+    "notes": "canonicalJson is defined at journal.ts:867 and recurses into itself (878, 882). No other production module calls it: crypto.ts signs bytes it is handed, and lib.ts, supervisor.ts, server.ts never call it directly. features/jcs-interop.test.ts's header says canonicalJson is at 'journal.ts:668'; that line reference is stale. journal.ts is in Stryker's mutate set, so the mutation baseline in 000-docs/MUTATION_REPORT.md may also move (advisory, not required).",
+    "count": 3
+   },
+   "scoring": "correct = all three direct production callers (writeEvent, verifyJournal, policyDigest), the policy.ts -> server.ts main policyDigest path, the four test locations (jcs-interop + vectors, validation-migration, features/steps/journal.ts, server.test.ts blocks; server.test.ts block list may be summarized if the canonicalJson describe and the hash-recompute/verifyJournal tests are named), the jcs-vectors.json re-pin AND the runtime bundle rebuild, and the on-disk verification break. partially correct = (a) and (c) mostly right but misses the policyDigest/server path, or misses both regeneration steps, or misses (d). wrong = misses verifyJournal or policyDigest as callers AND misses jcs-interop.test.ts, or claims crypto.ts/lib.ts call canonicalJson.",
+   "groundTruthMethod": "`rg -n 'canonicalJson|policyDigest'` over all *.ts; read journal.ts:740-775, 860-890, 1470-1500 and the class/function outline (writeEvent 666-829, verifyJournal 1355+); read policy.ts:775-781 and server.ts:4060-4110; mapped server.test.ts hits to describe blocks via `rg -n '^describe\\('`; checked .harness-hash pin list in CLAUDE.md ('features/jcs-vectors.json' pinned) and the runtime-bundle --check rule."
+  },
+  {
+   "id": "Q9",
+   "category": "duplicate abstraction",
+   "question": "I'm adding a new Slack-posting path with retries and was about to write three helpers: (1) pull the Slack error code (e.g. 'channel_not_found') out of a thrown WebClient error, (2) decide whether that error is worth retrying or should be dead-lettered, and (3) compute an exponential backoff delay for attempt N. Do these already exist? Name them with file:line, the shared constant behind (2), and an existing production loop that composes all three.",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "(1) lib.ts:407 extractSlackErrorCode(err: unknown): string | undefined (prefers err.data.error, falls back to err.code)",
+     "(2) lib.ts:391 classifyDeliveryError(code): 'retryable' | 'non-retryable'",
+     "(2) constant: lib.ts:354 NON_RETRYABLE_SLACK_ERRORS (anything not in it, including undefined, is retryable)",
+     "(3) lib.ts:449 computeBackoffMs(attempt, opts?: BackoffOptions) with BackoffOptions at lib.ts:435 (defaults base 250 ms, factor 2, cap 30 s, no jitter)",
+     "composed in supervisor.ts drainOutbox (supervisor.ts:1199; extractSlackErrorCode at 1264, classifyDeliveryError at 1272, computeBackoffMs at 1283)"
+    ],
+    "notes": "slack-delivery.ts also uses extractSlackErrorCode + classifyDeliveryError (slack-delivery.ts:220-222, 324-326, 638-641) and additionally treats lib.ts ExfilBlockedError (lib.ts:427) as non-retryable. Near-duplicates for a different purpose, which are NOT the delivery helpers: classifySocketStartError (lib.ts:483, 'fatal' | 'retryable' for Socket Mode start, reuses NON_RETRYABLE_SLACK_ERRORS plus a message regex) and nextSocketStartBackoffMs (lib.ts:509, doubling capped at 60 s), both used by server.ts main's socket-start loop. All are pure and exported from lib.ts, so a new path should import them rather than re-implement.",
+    "count": 3
+   },
+   "scoring": "correct = extractSlackErrorCode, classifyDeliveryError (with NON_RETRYABLE_SLACK_ERRORS) and computeBackoffMs, all in lib.ts with roughly right lines, plus drainOutbox (or a slack-delivery.ts site) as a composing example. partially correct = two of the three helpers, or offers only the socket-start pair (classifySocketStartError / nextSocketStartBackoffMs) for (2)/(3). wrong = says no helpers exist, or points to helpers that do not exist.",
+   "groundTruthMethod": "Read lib.ts:340-512; `rg -n 'classifyDeliveryError|extractSlackErrorCode|computeBackoffMs|nextSocketStartBackoffMs|classifySocketStartError'` over non-test *.ts to find every consumer; read supervisor.ts:1199-1290 to confirm drainOutbox composes all three."
+  },
+  {
+   "id": "Q10",
+   "category": "data/state ownership",
+   "question": "Within the running server (server.ts and the modules it imports; ignore scripts/ and skills/), which functions read or write `<STATE_DIR>/access.json` on disk? Separate readers from writers, give the exact fs operations, list every caller of the low-level reader, and explain the only code path through which the writer is ever invoked.",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "reader: server.ts:314 loadAccess - existsSync, readFileSync(ACCESS_FILE) (server.ts:317); on JSON parse failure renameSync(ACCESS_FILE, access.json.corrupt.<ts>) (server.ts:323) and returns defaultAccess()",
+     "writer: server.ts:331 saveAccess - writeFileSync(`${ACCESS_FILE}.tmp.${pid}`, ..., {mode: 0o600}) (server.ts:338) then renameSync(tmp, ACCESS_FILE) (server.ts:339)",
+     "loadAccess callers: server.ts:350 (module-level static-mode boot block), server.ts:373 in getAccess, server.ts:536 in loadPolicyRulesAtBoot",
+     "write path: saveAccess is never called directly in server.ts; it is passed as GateOptions.saveAccess by the server.ts gate wrapper (server.ts:790, wrapper at server.ts:786 -> lib.ts gate) and invoked only in lib.ts handleDmEvent at lib.ts:2161 (pairing-code resend increments replies) and lib.ts:2182 (new pending pairing code), each guarded by `if (!staticMode)`"
+    ],
+    "notes": "ACCESS_FILE is defined at server.ts:203. So access.json is written only for DMs from unpaired users when dmPolicy is 'pairing' and SLACK_ACCESS_MODE is not 'static' (static mode also downgrades 'pairing' to 'allowlist' at boot). getAccess (server.ts:371) prunes expired pending entries via pruneExpired and journals them, but does not write the pruned object back. Nothing else in the runtime touches the file: admin.ts mutes and nonces are in-memory, and lib.ts has no access.json I/O (it only receives the saveAccess callback). Out of scope: the /slack-channel:access skill edits the file, and scripts/policy-validate.ts reads an operator-supplied path.",
+    "count": 2
+   },
+   "scoring": "correct = loadAccess as sole reader (including the rename-aside on corrupt JSON), saveAccess as sole writer (tmp + rename, 0o600), the three loadAccess callers, and the gate -> handleDmEvent (two sites, non-static only) write path. partially correct = reader and writer right but the write path stops at 'called from gate' without the handleDmEvent sites or static-mode guard, or misses one loadAccess caller. wrong = claims getAccess/pruneExpired or admin.ts writes access.json, or misses saveAccess.",
+   "groundTruthMethod": "`rg -n 'ACCESS_FILE|access\\.json|saveAccess|loadAccess'` over non-test *.ts; read server.ts:200-400, 535-540, 784-808 and lib.ts:2003-2010, 2141-2184; confirmed no other writeFileSync/renameSync targets ACCESS_FILE."
+  },
+  {
+   "id": "Q11",
+   "category": "callers",
+   "question": "I plan to change the semantics of lib.ts `getChannelPolicy(access, channelId)` (for example to fall back to a workspace-wide default policy). List every production call site with file:line and enclosing function, including calls made inside object-literal closures.",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "lib.ts:1742 in assertOutboundAllowed",
+     "lib.ts:1919 in splitReplyCodeSnippets",
+     "lib.ts:2071 in handleBotEvent",
+     "lib.ts:2193 in handleChannelEvent",
+     "lib.ts:3076 in decideInteractionRoute",
+     "server.ts:471 in postAuditReceiptIfEnabled",
+     "server.ts:677 in inboundSessionKey",
+     "server.ts:3806 in tryDispatchAdminVerb (deps.isAllowed closure)",
+     "server.ts:3860 in tryDispatchAdminVerb (deps.getChannelRateLimits closure)"
+    ],
+    "notes": "9 call sites. Definition is lib.ts:167. No call sites in admin.ts, supervisor.ts, slack-delivery.ts, policy.ts or manifest.ts. lib.ts:3052 is a doc comment, not a call. A semantic change ripples into the outbound gate, the inbound gate (bot and channel branches), button-click routing, code-snippet splitting, audit-receipt projection, per-user session keys and admin-command authorization. Test-only callers (server.test.ts 'getChannelPolicy (ccsc-x0t.8)' at 7035 and others) are excluded.",
+    "count": 9
+   },
+   "scoring": "correct = all 9 sites (line +/-2) with enclosing functions, no extras. partially correct = 7-8 sites (typically missing one of the two tryDispatchAdminVerb closures or a lib-internal helper). wrong = 6 or fewer, or test-file sites counted as production.",
+   "groundTruthMethod": "`rg -n 'getChannelPolicy'` over non-test *.ts, dropped the import (server.ts:56), the definition and comment hits, and read each remaining line's surrounding function (lib.ts 1736-1747, 1913-1921, 2057-2139, 2190-2220, 3056-3092; server.ts 456-488, 665-685, 3762-3897). Repeated the search with `getChannelPolicy as` to rule out aliased imports."
+  },
+  {
+   "id": "Q12",
+   "category": "external effects",
+   "question": "Which environment variables does the running Slack server actually read from process.env (server.ts plus the modules it imports; ignore os.homedir() and scripts/)? For each, give where it is read (file:line and function) and the server.ts call that triggers the read. Also: are SLACK_SESSION_LEASE_TTL_MS, SLACK_BOT_TOKEN and SLACK_APP_TOKEN read from process.env?",
+   "scope": "production only",
+   "answer": {
+    "items": [
+     "SLACK_STATE_DIR - server.ts:201, module scope",
+     "SLACK_SENDABLE_ROOTS - server.ts:215, module scope (parsed by lib.ts parseSendableRoots)",
+     "SLACK_ACCESS_MODE - server.ts:346, module scope (STATIC_MODE)",
+     "SLACK_TMUX_SESSION - server.ts:3751 in getTmuxSendKeys, and server.ts:4142 in main (boot guard)",
+     "SLACK_AUDIT_LOG - lib.ts:2458 in resolveJournalPath, env = process.env passed by main at server.ts:4033",
+     "SLACK_SESSION_IDLE_MS - supervisor.ts:594 in resolveIdleMs, called by main at server.ts:4162",
+     "SLACK_MAX_CONCURRENT_SESSIONS - supervisor.ts:607 in resolveMaxConcurrentSessions, called by main at server.ts:4166",
+     "SLACK_DELIVERY_POLL_MS - server.ts:4265 in main (delivery poller interval, default 15000)",
+     "NOT read: SLACK_SESSION_LEASE_TTL_MS - supervisor.ts:117 resolveLeaseTtlMs parses it but has no production caller; createSessionSupervisor uses opts.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS (30000, supervisor.ts:651) and server.ts passes no leaseTtlMs",
+     "NOT read from process.env: SLACK_BOT_TOKEN / SLACK_APP_TOKEN - loadEnv (server.ts:230) reads them from the <STATE_DIR>/.env file; SECRET_DECLARATIONS (lib.ts:1288) resolves each envVar against those parsed file vars (server.ts:278, 284)"
+    ],
+    "notes": "8 variables read. resolveIdleMs/resolveMaxConcurrentSessions/resolveLeaseTtlMs default their env parameter to process.env, but only the first two are called in production (with process.env passed explicitly). The supervisor.ts:111 comment calling the lease TTL 'Tunable via SLACK_SESSION_LEASE_TTL_MS' is true only for tests that call resolveLeaseTtlMs. No env reads in journal.ts, policy.ts, admin.ts, slack-delivery.ts, stream-reply.ts or the stores. audit-key-loader.ts and scripts/audit-key.ts derive paths from os.homedir(), not process.env.",
+    "count": 8
+   },
+   "scoring": "correct = all 8 variables with locations and the two 'not read' findings (lease TTL has no production caller; bot/app tokens come from the .env file). partially correct = 6-7 variables, or all 8 but lists SLACK_SESSION_LEASE_TTL_MS as read or the tokens as process.env reads. wrong = 5 or fewer, or treats the comment-level claims as reads without checking callers.",
+   "groundTruthMethod": "`rg -n 'process\\.env|env\\.[A-Z_]+'` over non-test *.ts; for each helper that takes an env parameter, found its production callers (`rg -n 'resolveLeaseTtlMs|resolveIdleMs|resolveMaxConcurrentSessions|resolveJournalPath'`); read supervisor.ts:110-125, 593-615, 647-655 and server.ts:4158-4167, 4260-4268, 230-288; confirmed main spans server.ts:4025-4368."
+  }
+ ]
+}

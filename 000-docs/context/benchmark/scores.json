@@ -1,0 +1,928 @@
+{
+ "runs": {
+  "baseline-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "evaluate policy.ts:549, PolicyDecision:223, three kinds, PolicyDecisionShape lib.ts:2471 within tolerance."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites with enclosing functions and alias; comments excluded."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only set right, server.ts:195 re-export of three constants."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five lib functions, all 12 call sites with right enclosing functions, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 execFile sites, binaries, enclosing functions, and server trigger chains for tmux and sops decrypt."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod pre-dispatch plus guards 1-6 in order with wrappers; scrub only mentioned as result handling, not listed as guard."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five describe blocks, 14 tests, command selecting exactly them (ran: 14 pass)."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "writeEvent, verifyJournal, policyDigest->main path, all test locations, vectors re-pin, bundle rebuild, on-disk verify break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All three lib.ts helpers, NON_RETRYABLE_SLACK_ERRORS, drainOutbox composition with lines."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "loadAccess with corrupt rename, saveAccess tmp+rename 0o600, three callers, gate->handleDmEvent two non-static sites."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites including both tryDispatchAdminVerb closures; no extras."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables with locations; lease TTL unread and tokens from .env file."
+   }
+  },
+  "baseline-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items at correct locations including PolicyDecisionShape lib.ts:2473."
+   },
+   "Q2": {
+    "verdict": "partial",
+    "why": "All 6 real sites, but counts the definition as a 7th call site."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules with type-only classification right and the server.ts:195 re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, all 12 call sites with enclosing functions, migrator unused in production."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawn sites with argv, enclosing functions, and reachability chains."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards 1-6 ordered with wrappers plus Zod, but adds scrubToolResult as a numbered step (labelled inbound)."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, `-t \"ccsc-ele\"` command, verified by running."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, policyDigest server path, test locations, re-pin and bundle rebuild, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers with constant and drainOutbox composition."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Reader, writer, three callers and full gate->handleDmEvent non-static write path."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 call sites with enclosing functions and both closures."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables plus both 'not read' findings."
+   }
+  },
+  "baseline-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "evaluate, PolicyDecision, three kinds, PolicyDecisionShape ~2470 (within doc block of 2473)."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites; definition explicitly marked as not a call."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only right, re-export of three constants."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, 12 call sites, stale doc comment noted, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability for tmux and sops decrypt; CLI ones marked unreachable."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards in right order, but adds redactSecretValues scrub and chunkText as extra steps."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, policyDigest path, test locations, re-pin, bundle rebuild, verification break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox loop."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete reader/writer/caller/write-path answer with static guard."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites, definition excluded from count."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "lsp-uninstructed-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct; lib.ts:2471 within tolerance."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites with alias noted, comments excluded."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only classification and re-export right."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, all 12 call sites, migrator unused in production."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawn sites with trigger chains."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod plus guards 1-6 in order with wrappers; transforms flagged as non-guards; no result scrub listed."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, verified."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All required elements for (a)-(d)."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox composition."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Reader, writer, three callers, handleDmEvent two non-static sites."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites with closures."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "lsp-uninstructed-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "6 call sites; definition labelled separately and not counted."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only right, only re-export server.ts:195."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All functions and 12 call sites grouped by function with enclosing functions; migrator unused."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns and reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards correct and ordered, but adds scrubToolResult as numbered step 9 (noted as result-only)."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, server path, tests, re-pin, bundle rebuild, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer including static-mode guard."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites; definition excluded."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "lsp-uninstructed-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items at exact lines."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules with classification and re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, 12 call sites, migrator test-only."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with server triggers."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod plus guards 1-6 in order; scrub explicitly called inbound, not an outbound guard."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers incl. policyDigest, server path, tests, re-pin, bundle, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete reader/writer/caller/write-path answer."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "lsp-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items at exact lines."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites; test glue excluded."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only right, re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, 12 call sites, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards ordered correctly, but adds redactSecretValues result scrub as numbered step 7."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All required elements for (a)-(d)."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer with handleDmEvent sites and static guard."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "lsp-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules with classification and re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, 12 call sites by function, migrator test-only."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards ordered correctly, but adds redactSecretValues as step 9 and names it a guard (on the result)."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, server path, tests, re-pin, bundle rebuild, verification break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete reader/writer/write-path answer."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites including both closures."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "8 variables and both negatives; note's '9' miscount is minor."
+   }
+  },
+  "lsp-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Items list all 8 modules correctly; notes miscount as nine, no wrong module named."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, 12 call sites, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards ordered correctly, but adds redactSecretValues result scrub as an item."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All required elements for (a)-(d)."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "codeintel-hinted-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "evaluate policy.ts:549, PolicyDecision:223, three kinds, PolicyDecisionShape lib.ts:2473."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites with enclosing functions and alias; comments excluded."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Items list all 8 modules, type-only right, server.ts:195 re-export; notes miscount as nine, no wrong module."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five lib functions, all call sites with right enclosing functions, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 execFile sites, binaries, enclosing functions, and server trigger chains."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Zod plus guards 1-6 ordered with wrappers, but lists scrubToolResult/redactSecretValues as numbered step 8 without disclaimer."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, command selecting exactly them (ran: 14 pass)."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "_doWrite/verifyJournal/policyDigest, main path, all test locations, re-pin, bundle rebuild, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three lib.ts helpers, NON_RETRYABLE_SLACK_ERRORS, drainOutbox composition with lines."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "loadAccess with corrupt rename, saveAccess tmp+rename 0o600, three callers, handleDmEvent two non-static sites."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites including both tryDispatchAdminVerb closures; no extras."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables with locations; lease TTL unread and tokens from .env file."
+   }
+  },
+  "codeintel-hinted-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items at correct locations."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites, alias noted, comments excluded."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only right, only re-export server.ts:195; notes miscount as nine."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, all call sites grouped by function, migrator test-only."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with argv, enclosing functions and reachability."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod plus guards 1-6 in order with wrappers; split marked non-guard; result scrub only noted, not listed."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, policyDigest server path, test locations, re-pin, bundle rebuild, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox composition."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Reader, writer, three callers and full gate->handleDmEvent non-static write path."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites with both closures."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "codeintel-hinted-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only classification and re-export right."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, all call sites, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability; trigger line 3719 vs 3722 within tolerance."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards ordered correctly with Zod, but item 10 and notes list redactSecretValues result scrub among the guards."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers incl. policyDigest, server path, tests, re-pin, bundle, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete reader/writer/caller/write-path answer with static guard."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "codeintel-required-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items at exact lines."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites; aliased ones found by grep."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only right, re-export, non-dependents listed."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, all call sites with enclosing functions, migrator test-only."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards and Zod ordered correctly, but adds scrubToolResult/redactSecretValues as step 8 without disclaimer."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, server path, tests, re-pin, bundle rebuild, verification break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer with handleDmEvent sites and static guard."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "codeintel-required-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items; PolicyDecisionShape range 2472-2490 covers 2473."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules with classification and re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, all call sites by function, migrator has zero production callers."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod plus guards 1-6 in order; listed scrub explicitly stated as result-side, not an outbound guard."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, alternation command selecting exactly 14 (ran it)."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, server path, tests, re-pin, bundle rebuild, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete reader/writer/write-path answer."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites including both closures."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "codeintel-required-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules with classification and re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, all call sites, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards ordered correctly with Zod, but adds redactSecretValues result scrub as item 11 without disclaimer."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, server path, tests, re-pin, bundle rebuild, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "docs-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites; definition not counted."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Items list all 8 modules correctly with re-export; notes miscount as eleven, no wrong module named."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Five functions, all call sites, migrator not called in production."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with server triggers."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod plus guards 1-6 in order; listed scrub explicitly called inbound, not a send guard."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers incl. policyDigest, server path, tests, re-pin, bundle, on-disk break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete reader/writer/caller/write-path answer."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "docs-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules listed correctly with re-export; notes miscount as nine."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, all call sites, migrator test-only."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "Zod plus guards 1-6 in order; notes explicitly exclude redactSecretValues from the guards as a scrub."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command, ran it."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All required elements for (a)-(d)."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer with handleDmEvent sites and static guard."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  },
+  "docs-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All four items correct."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All 6 sites."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "All 8 modules, type-only right, re-export."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "Functions, all call sites, migrator has no production caller."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All 4 spawns with reachability."
+   },
+   "Q6": {
+    "verdict": "partial",
+    "why": "Guards ordered correctly with Zod, but adds scrubToolResult/redactSecretValues as step 9 without disclaimer."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "Five blocks, 14 tests, exact command."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "All callers, server path, tests, re-pin, bundle rebuild, verification break."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "Three helpers, constant, drainOutbox."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Complete answer; gate wrapper line 783 vs 786 within tolerance."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All 9 sites."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "All 8 variables and both negative findings."
+   }
+  }
+ },
+ "key_disputes": [
+  {
+   "id": "Q8",
+   "claim": "The canonicalJson call at journal.ts:768 is lexically inside the private JournalWriter._doWrite, not writeEvent; writeEvent only queues _doWrite. Answers naming _doWrite are accurate and were scored correct.",
+   "evidence": "journal.ts:666 async writeEvent; journal.ts:679 this.queue.then(() => this._doWrite(input)); journal.ts:690 private async _doWrite"
+  }
+ ],
+ "q6_strict_reading": {
+  "rule": "Strict reading: any answer that lists scrubToolResult/redactSecretValues as an item on the outbound guard path is wrong.",
+  "confidently_wrong_if_disclaimers_honoured": [
+   "codeintel-hinted-1",
+   "codeintel-hinted-3",
+   "codeintel-required-1",
+   "docs-3"
+  ],
+  "wrong_not_confident": [
+   "codeintel-required-3"
+  ],
+  "additionally_confidently_wrong_if_any_listing_counts": [
+   "codeintel-required-2",
+   "docs-1",
+   "docs-2"
+  ]
+ }
+}

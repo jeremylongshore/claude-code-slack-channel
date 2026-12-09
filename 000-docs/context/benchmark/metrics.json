@@ -1,0 +1,164 @@
+{
+ "baseline-1": {
+  "calls": 41,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 220.704,
+  "tokens_in": 5579841,
+  "tokens_out": 22997,
+  "usd": 1.3984470999999996
+ },
+ "baseline-2": {
+  "calls": 50,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 258.942,
+  "tokens_in": 6735692,
+  "tokens_out": 27411,
+  "usd": 1.379369
+ },
+ "baseline-3": {
+  "calls": 46,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 223.706,
+  "tokens_in": 5873878,
+  "tokens_out": 22421,
+  "usd": 1.2165951999999998
+ },
+ "codeintel-hinted-1": {
+  "calls": 49,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 218.327,
+  "tokens_in": 6654868,
+  "tokens_out": 24835,
+  "usd": 1.1866094999999997
+ },
+ "codeintel-hinted-2": {
+  "calls": 51,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 229.915,
+  "tokens_in": 7028354,
+  "tokens_out": 27498,
+  "usd": 1.6382441
+ },
+ "codeintel-hinted-3": {
+  "calls": 48,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 220.867,
+  "tokens_in": 6621078,
+  "tokens_out": 26988,
+  "usd": 1.2287418
+ },
+ "codeintel-required-1": {
+  "calls": 41,
+  "codeintel": 19,
+  "lsp": 0,
+  "s": 265.309,
+  "tokens_in": 5513006,
+  "tokens_out": 25445,
+  "usd": 1.4639346999999998
+ },
+ "codeintel-required-2": {
+  "calls": 53,
+  "codeintel": 15,
+  "lsp": 0,
+  "s": 296.572,
+  "tokens_in": 7683222,
+  "tokens_out": 25654,
+  "usd": 1.3678697
+ },
+ "codeintel-required-3": {
+  "calls": 41,
+  "codeintel": 14,
+  "lsp": 0,
+  "s": 268.439,
+  "tokens_in": 5635394,
+  "tokens_out": 24625,
+  "usd": 1.4085288999999999
+ },
+ "docs-1": {
+  "calls": 54,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 239.559,
+  "tokens_in": 7397839,
+  "tokens_out": 26456,
+  "usd": 1.2880284
+ },
+ "docs-2": {
+  "calls": 50,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 228.529,
+  "tokens_in": 6562005,
+  "tokens_out": 25101,
+  "usd": 1.5788406000000001
+ },
+ "docs-3": {
+  "calls": 44,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 206.202,
+  "tokens_in": 5876597,
+  "tokens_out": 24440,
+  "usd": 1.2719208000000006
+ },
+ "lsp-1": {
+  "calls": 45,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 182.172,
+  "tokens_in": 6113928,
+  "tokens_out": 22956,
+  "usd": 1.1384248000000001
+ },
+ "lsp-2": {
+  "calls": 51,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 203.57,
+  "tokens_in": 7043701,
+  "tokens_out": 25388,
+  "usd": 1.2545553000000003
+ },
+ "lsp-3": {
+  "calls": 50,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 193.624,
+  "tokens_in": 6411178,
+  "tokens_out": 24271,
+  "usd": 1.5141449999999996
+ },
+ "lsp-uninstructed-1": {
+  "calls": 49,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 233.788,
+  "tokens_in": 6645332,
+  "tokens_out": 25930,
+  "usd": 1.2130328000000001
+ },
+ "lsp-uninstructed-2": {
+  "calls": 47,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 240.786,
+  "tokens_in": 6317543,
+  "tokens_out": 27254,
+  "usd": 1.3529613000000005
+ },
+ "lsp-uninstructed-3": {
+  "calls": 54,
+  "codeintel": 0,
+  "lsp": 0,
+  "s": 242.197,
+  "tokens_in": 7546027,
+  "tokens_out": 25552,
+  "usd": 1.4830859
+ }
+}
