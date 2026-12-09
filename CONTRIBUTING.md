@@ -112,6 +112,7 @@ bash scripts/coverage-floor.sh 95                    # 95% line + func coverage
 bun scripts/crap-score.ts --threshold 30             # Per-function complexity
 bunx depcruise --config .dependency-cruiser.js .     # Architecture rules
 bash scripts/gherkin-lint.sh --path features/ --strict
+bun scripts/check-context-docs.ts
 bash scripts/audit-harness verify                    # Tamper check
 bun audit --audit-level=high                         # Dependency advisories, no ignores
 ```

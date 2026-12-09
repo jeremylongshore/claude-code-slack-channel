@@ -15,7 +15,7 @@ Give agents a queryable map of the code that cannot go stale, short module notes
 | Class | What it is | Where it lives | How it stays true |
 |---|---|---|---|
 | A. Code facts | Definitions, callers, imports, effects, guards, tests, diff impact | A local index built from source at query time (never committed) | Recomputed from file contents on every query |
-| B. Lessons | Reusable "this broke because… fixed by…" findings | The maintainer's governed knowledge base, reviewed before promotion | Review, supersession by subject key |
+| B. Lessons | Reusable "this broke because… fixed by…" findings | The maintainer's governed knowledge base, in local mode on the maintainer's machine | Deterministic dedupe, policy and promotion with a hash-chained receipt; supersession by subject key |
 | C. Policy and design | Contracts, invariants, decisions | `000-docs/` design docs and ADRs, `CLAUDE.md`, `AGENTS.md` | Code review; the design doc wins over code |
 | D. Execution state | What is being worked on, what is blocked | Beads (`.beads/`) | `bd` |
 | E. Evidence | What actually shipped and passed | Git history and CI runs | Immutable |
@@ -26,9 +26,9 @@ The classes link to each other through `file:line` references, bead ids and cita
 
 | Need | Decision | Reason |
 |---|---|---|
-| Go to definition, hover, diagnostics | **Reuse** the official `typescript-lsp` Claude Code plugin, enabled for this project only | Already built and always current |
+| Go to definition, hover, diagnostics | **Not enabled.** The official `typescript-lsp` plugin was measured and left off (see Known limits) | In 6 benchmark runs with the tool available, 3 of them told to prefer it, agents made no LSP calls. Its references answer was also incomplete |
 | Callers, importers, effects, guard sites, related tests, diff impact, "does this helper already exist" | **Reuse** the maintainer's shared `code-intel` CLI, configured by `.code-intel/profile.json` | It already provides these, refreshes at query time and is shared across the maintainer's repositories. A second engine here would drift from it |
-| Lessons, retrieval, review, audit trail | **Reuse** the maintainer's knowledge base as deployed | Capture, quarantine, review, promotion and cited search already exist |
+| Lessons, retrieval, review, audit trail | **Reuse** the maintainer's knowledge base as deployed | Capture, governed promotion and cited search already exist |
 | Project-specific knowledge: guard list, impact escalations, test commands | **Configure** in `.code-intel/profile.json` | Configuration belongs to the project; the tool stays generic |
 | Module notes | **Write** six short files under `000-docs/context/` | Nothing else carries "common mistakes" and "recovery" per module |
 | Scheduled jobs, git hooks, new MCP servers, new dependencies | **None** | Freshness is checked when a question is asked, so nothing has to run in the background |
@@ -43,13 +43,14 @@ Every answer carries a confidence label: `confirmed`, `import-resolved`, `name-o
 
 ## Known limits (measured, 2026-12-09)
 
+- **The LSP plugin did not earn its place.** With `typescript-lsp` enabled, benchmark agents never called it: 0 calls in 6 runs, including 3 told to prefer it. When called directly, it was also incomplete.
 - **LSP references are incomplete in a fresh session.** `typescript-language-server` answers `findReferences` only from files that are already open. Asked about `assertPublishAllowed`, it returned just the declaration, even though `server.ts` imports and calls it. Use `code-intel callers` or grep for "who calls X", and the LSP for definitions and diagnostics.
 - **Aliased imports.** This repository imports its guards under aliases (`gate as libGate`). The pinned `code-intel` misses calls made through an alias. The fix has been reported upstream, and the pin moves when it lands.
 - **Effect kinds are fixed upstream** (HTTP, timers, events, SQL). Slack Web API calls, file writes, child processes and environment reads are not yet classified as effects. A project-declared effect list has been requested from the shared tool.
 
 ## Lessons
 
-A lesson is recorded only when it is reusable beyond the task that found it. It names the problem, cause, fix and the test that proves the fix, and it cites files and commits. Lessons must carry no secrets, tokens or infrastructure details, because a model reviews them before promotion. The shared tooling is adding a structured lesson format with an automated secret check. Until it lands, the author checks by hand, using the patterns of the audit journal's redactor (`tokenPatterns()` in `journal.ts`) as the list. Raw conversation transcripts are never captured.
+A lesson is recorded only when it is reusable beyond the task that found it. It names the problem, cause, fix and the test that proves the fix, and it cites files and commits. Lessons must carry no secrets, tokens or infrastructure details, because they become searchable by every agent the maintainer runs. The shared tooling is adding a structured lesson format with an automated secret check. Until it lands, the author checks by hand, using the patterns of the audit journal's redactor (`tokenPatterns()` in `journal.ts`) as the list. Raw conversation transcripts are never captured.
 
 ## Measuring whether it helps
 

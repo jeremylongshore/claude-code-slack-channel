@@ -74,6 +74,12 @@ jobs:
         # features/runner.test.ts.
         run: bash scripts/gherkin-lint.sh --path features/ --strict
 
+      - name: Context notes cite real symbols
+        # 000-docs/context/ notes cite code by symbol, never by line number.
+        # This fails when a cited function, type or constant no longer exists,
+        # so a rename cannot leave a note pointing at nothing (ccsc-gmt3.5).
+        run: bun scripts/check-context-docs.ts
+
       - name: Harness-hash verify (tamper check)
         # The vendored audit harness compares .harness-hash against the
         # SHA-256 of every pinned file: the acceptance scenarios and JCS

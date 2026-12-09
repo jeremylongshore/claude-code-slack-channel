@@ -22,7 +22,7 @@ Slack messages become model input, so the whole codebase is a prompt-injection b
 bun install                              # Install deps. This package defines no lifecycle scripts.
 bun run hooks:install                    # One-time: install the husky git hooks (see below)
 bun run typecheck                        # tsc --noEmit, strict
-bun test                                 # Full suite: ~1,400 tests across seven files; needs Docker (see Tests), about two minutes
+bun test                                 # Full suite: ~1,400 tests across eight files; needs Docker (see Tests), about two minutes
 bun test --timeout 15000                 # The timeout the coverage gate and Stryker use
 bun test --watch                         # Watch mode
 bun test server.test.ts                  # One file
@@ -44,6 +44,7 @@ bun test
 bash scripts/coverage-floor.sh 95                         # 95% line + function floor
 bunx depcruise --config .dependency-cruiser.js .          # Architecture rules
 bash scripts/gherkin-lint.sh --path features/ --strict
+bun scripts/check-context-docs.ts                         # Context notes cite real symbols
 bash scripts/audit-harness verify                         # Tamper check for pinned artifacts
 bun audit --audit-level=high                              # No ignores; fix an advisory with a bump or an override
 bun scripts/crap-score.ts --threshold 30                  # Per-function complexity ceiling
@@ -51,7 +52,7 @@ bun scripts/crap-score.ts --threshold 30                  # Per-function complex
 
 What the gates do that their names don't tell you:
 
-- **Runtime bundle check** runs before the nine gates. `scripts/build-runtime.mjs --check` rebuilds the bundle in memory and fails if `scripts/slack-channel-runtime.mjs`, its `.LICENSES.txt` or its `.provenance.json` differ by a byte. The provenance file hashes every input, so any edit to a runtime module that `server.ts` imports, to `package.json`, `bun.lock` or `tsconfig.json` makes the check fail until you run `node scripts/build-runtime.mjs` and commit the three regenerated files. Build from a clean `bun install --frozen-lockfile`: the builder refuses a `node_modules` that disagrees with the lockfile. Never edit the three files by hand. **CI's rebuild is what the bundle's trust rests on.** `ci.yml` rebuilds after a fresh frozen install, which checks every package against `bun.lock`'s integrity hashes. A local rebuild checks only that installed names and versions match the lock, not the installed bytes, so a tampered `node_modules` with the right versions would build cleanly on a laptop. The builder also rejects any module load left in the output that does not name a Node builtin.
+- **Runtime bundle check** runs before the ten gates. `scripts/build-runtime.mjs --check` rebuilds the bundle in memory and fails if `scripts/slack-channel-runtime.mjs`, its `.LICENSES.txt` or its `.provenance.json` differ by a byte. The provenance file hashes every input, so any edit to a runtime module that `server.ts` imports, to `package.json`, `bun.lock` or `tsconfig.json` makes the check fail until you run `node scripts/build-runtime.mjs` and commit the three regenerated files. Build from a clean `bun install --frozen-lockfile`: the builder refuses a `node_modules` that disagrees with the lockfile. Never edit the three files by hand. **CI's rebuild is what the bundle's trust rests on.** `ci.yml` rebuilds after a fresh frozen install, which checks every package against `bun.lock`'s integrity hashes. A local rebuild checks only that installed names and versions match the lock, not the installed bytes, so a tampered `node_modules` with the right versions would build cleanly on a laptop. The builder also rejects any module load left in the output that does not name a Node builtin.
 - **Biome** runs a curated rule set (`recommended: false`) with the formatter on, so a formatting diff fails the gate. It covers every root `*.ts` module plus `features/` and `scripts/`.
 - **Typecheck** covers the same set: every root `*.ts`, `features/` and `scripts/`.
 - **Coverage floor** averages per-file percentages across production files; `features/` rows are excluded as test glue.
@@ -90,7 +91,7 @@ Both are deliberately lighter than CI.
 
 Workflows in `.github/workflows/`:
 
-- `ci.yml` — one job, `Typecheck`. It pulls the pinned Ubuntu test image, runs the runtime bundle check and then the nine gates above in order on Node 22, and finishes by repeating the bundle check and the two runtime test files on Node 20.0.0, the documented minimum. Required by branch protection.
+- `ci.yml` — one job, `Typecheck`. It pulls the pinned Ubuntu test image, runs the runtime bundle check and then the ten gates above in order on Node 22, and finishes by repeating the bundle check and the two runtime test files on Node 20.0.0, the documented minimum. Required by branch protection.
 - `secrets-scan.yml` — job `gitleaks`: gitleaks v8.30.1 over the PR's commits, or the full ancestry on a push to `main`. Required by branch protection. `.gitleaks.toml` allowlists `.beads/` and `GHSA-*` advisory IDs; `.gitleaksignore` carries fingerprints for the journal-redactor test fixtures.
 - `codeql.yml` — CodeQL with the `security-extended` pack. Its job reports as `Analyze (javascript-typescript) (javascript-typescript)`, which branch protection requires. The name comes from the job name plus its language matrix, so changing either renames the check: update branch protection in the same change, or every PR waits on a check that never reports.
 - `mutation.yml` — the Stryker gate described above.
@@ -156,6 +157,7 @@ All tests use `bun:test`. Take the count from `bun test`'s own summary line; it 
 - `features/runner.ts` + `features/runner.test.ts` + `features/steps/*.ts` — a hand-rolled Gherkin runner that executes those scenarios against the real primitives.
 - `features/gate-properties.test.ts` — fast-check property tests for `gate()`.
 - `features/jcs-interop.test.ts` — RFC 8785 JCS canonicalisation interop for audit signing, driven by the pinned `features/jcs-vectors.json`.
+- `context-docs.test.ts` — the citation check for the module context notes (`scripts/check-context-docs.ts`), against in-memory and temp-directory fixtures.
 - `slack-runtime-build.test.ts` — the bundle build: it reproduces byte-for-byte from another path, and refuses tampered or missing artifacts, lockfile drift, nonliteral module loads and non-builtin externals.
 - `slack-runtime.test.ts` — launches a physical copy of the plugin's committed bundle with no dependency tree and no network, and checks the MCP handshake, the Channels capabilities and the exact tool list. It runs inside Docker and has no unconfined fallback: it needs Linux amd64, a non-root user, a running Docker daemon and the pinned image, pulled once with the `docker pull` line in `ci.yml`. Set `CCSC_TEST_NODE=/path/to/node` to run both files against another Node version.
 
@@ -185,6 +187,28 @@ Audit and quality-gate reports (snapshots; diff against them on the next audit):
 - `000-docs/AUTO_REMEDIATION_REPORT.md` — gap analysis from the last audit.
 
 When a design doc and code disagree, the code is wrong. When an audit report and current state disagree, the code is right and the report is stale — file a bd for the refresh.
+
+## Context layer
+
+Design and limits: [`000-docs/005-AT-ARCH-agent-context-layer.md`](000-docs/005-AT-ARCH-agent-context-layer.md). Module notes: [`000-docs/context/`](000-docs/context/). Read the note for a module before changing it. The note links to its controlling design doc, and the design doc wins any disagreement.
+
+**Before implementing**
+
+- Search for an existing helper before writing one. Read the module note's *Interfaces* section, and grep `lib.ts` and the sibling modules. If the maintainer's code index is installed (the session-start line shows it), `node "$CODE_INTEL_HOME/code-intel.mjs" similar <name>` lists declarations with overlapping names.
+- Find who calls what you are changing: `code-intel callers <name>`, or grep. Do not trust the LSP's find-references for this. In a fresh session it searches only files already open, and it has returned a declaration alone for a function with several callers.
+- Remember the wrappers. `server.ts` defines `gate()`, `assertSendable()`, `assertOutboundAllowed()` and `assertNoSecretValues()` as wrappers around the `lib.ts` functions of the same names, which it imports under aliases. Know which one you are reading and which one you are calling.
+
+**Before changing a guard or an effectful function**
+
+- List every guard call site with `code-intel auth`; the guard names are in `.code-intel/profile.json`.
+- `code-intel impact <files>` prints the dependent modules, the test files and the `bun test` line to run. It escalates to the full suite for bundle inputs and pinned files. An empty answer is a scan result, not proof.
+
+**Before closing**
+
+- Record what you verified in the bead's close reason.
+- If a module note is now wrong, fix it in the same change. `bun scripts/check-context-docs.ts` (a CI step) fails when a note cites a symbol that no longer exists. Notes cite symbols, never line numbers.
+- Record a lesson only if it would help in another task. Give the problem, cause, fix, the test that proves it, and the files and commits. Never include secrets, tokens or maintainer infrastructure details. Lessons go to the maintainer's knowledge base, never into this repo. Cite only curated results from it.
+- When the code index answers wrongly, file a bead labelled `context-index` with the query and the right answer.
 
 ## Security Architecture (critical context)
 
