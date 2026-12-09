@@ -64,6 +64,7 @@ bash scripts/coverage-floor.sh 95                        # 95% line + function g
 bun scripts/crap-score.ts --threshold 30                 # Per-function complexity ≤ 30
 bunx depcruise --config .dependency-cruiser.js .         # Import-graph invariants
 bash scripts/gherkin-lint.sh --path features/ --strict   # Wall 1 acceptance lint
+bun scripts/check-context-docs.ts                        # Context notes cite real symbols
 bash scripts/audit-harness verify                        # Tamper check on pinned files
 ```
 
@@ -143,6 +144,28 @@ CI passes.
 - `multi-agent-channels.md` — cross-bot recipe (`allowBotIds`, `!mute`).
 - `ADR-001-capability-token-format.md` — capability-token format evaluation.
 
+## Context layer
+
+Design and limits: [`000-docs/005-AT-ARCH-agent-context-layer.md`](000-docs/005-AT-ARCH-agent-context-layer.md). Module notes: [`000-docs/context/`](000-docs/context/). Read the note for a module before changing it. The note links to its controlling design doc, and the design doc wins any disagreement.
+
+**Before implementing**
+
+- Search for an existing helper before writing one. Read the module note's *Interfaces* section, and grep `lib.ts` and the sibling modules. If the maintainer's code index is installed (the session-start line shows it), `node "$CODE_INTEL_HOME/code-intel.mjs" similar <name>` lists declarations with overlapping names.
+- Find who calls what you are changing: `code-intel callers <name>`, or grep. Do not trust the LSP's find-references for this. In a fresh session it searches only files already open, and it has returned a declaration alone for a function with several callers.
+- Remember the wrappers. `server.ts` defines `gate()`, `assertSendable()`, `assertOutboundAllowed()` and `assertNoSecretValues()` as wrappers around the `lib.ts` functions of the same names, which it imports under aliases. Know which one you are reading and which one you are calling.
+
+**Before changing a guard or an effectful function**
+
+- List every guard call site with `code-intel auth`; the guard names are in `.code-intel/profile.json`.
+- `code-intel impact <files>` prints the dependent modules, the test files and the `bun test` line to run. It escalates to the full suite for bundle inputs and pinned files. An empty answer is a scan result, not proof.
+
+**Before closing**
+
+- Record what you verified in the bead's close reason.
+- If a module note is now wrong, fix it in the same change. `bun scripts/check-context-docs.ts` (a CI step) fails when a note cites a symbol that no longer exists. Notes cite symbols, never line numbers.
+- Record a lesson only if it would help in another task. Give the problem, cause, fix, the test that proves it, and the files and commits. Never include secrets, tokens or maintainer infrastructure details. Lessons go to the maintainer's knowledge base, never into this repo. Cite only curated results from it.
+- When the code index answers wrongly, file a bead labelled `context-index` with the query and the right answer.
+
 ## What NOT to do
 
 - **Don't propose new code without checking if a sibling-module primitive
@@ -173,9 +196,9 @@ bunx depcruise --config .dependency-cruiser.js .     # No architecture violation
 ```
 
 The CI workflow `ci.yml` first checks the committed runtime bundle
-(`node scripts/build-runtime.mjs --check`), then runs nine gates in this
+(`node scripts/build-runtime.mjs --check`), then runs ten gates in this
 order: typecheck → Biome lint → test → coverage floor → depcruise →
-gherkin-lint → harness-hash verify → `bun audit` → crap-score. It ends by
+gherkin-lint → context-notes check → harness-hash verify → `bun audit` → crap-score. It ends by
 repeating the bundle check and the two runtime test files on Node 20.0.0.
 All must pass to merge.
 

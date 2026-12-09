@@ -26,7 +26,7 @@ The classes link to each other through `file:line` references, bead ids and cita
 
 | Need | Decision | Reason |
 |---|---|---|
-| Go to definition, hover, diagnostics | **Reuse** the official `typescript-lsp` Claude Code plugin, enabled for this project only | Already built and always current |
+| Go to definition, hover, diagnostics | **Not enabled.** The official `typescript-lsp` plugin was measured and left off (see Known limits) | In 6 benchmark runs with the tool available, 3 of them told to prefer it, agents made no LSP calls. Its references answer was also incomplete |
 | Callers, importers, effects, guard sites, related tests, diff impact, "does this helper already exist" | **Reuse** the maintainer's shared `code-intel` CLI, configured by `.code-intel/profile.json` | It already provides these, refreshes at query time and is shared across the maintainer's repositories. A second engine here would drift from it |
 | Lessons, retrieval, review, audit trail | **Reuse** the maintainer's knowledge base as deployed | Capture, quarantine, review, promotion and cited search already exist |
 | Project-specific knowledge: guard list, impact escalations, test commands | **Configure** in `.code-intel/profile.json` | Configuration belongs to the project; the tool stays generic |
@@ -43,6 +43,7 @@ Every answer carries a confidence label: `confirmed`, `import-resolved`, `name-o
 
 ## Known limits (measured, 2026-12-09)
 
+- **The LSP plugin did not earn its place.** With `typescript-lsp` enabled, benchmark agents never called it: 0 calls in 6 runs, including 3 told to prefer it. When called directly, it was also incomplete.
 - **LSP references are incomplete in a fresh session.** `typescript-language-server` answers `findReferences` only from files that are already open. Asked about `assertPublishAllowed`, it returned just the declaration, even though `server.ts` imports and calls it. Use `code-intel callers` or grep for "who calls X", and the LSP for definitions and diagnostics.
 - **Aliased imports.** This repository imports its guards under aliases (`gate as libGate`). The pinned `code-intel` misses calls made through an alias. The fix has been reported upstream, and the pin moves when it lands.
 - **Effect kinds are fixed upstream** (HTTP, timers, events, SQL). Slack Web API calls, file writes, child processes and environment reads are not yet classified as effects. A project-declared effect list has been requested from the shared tool.
