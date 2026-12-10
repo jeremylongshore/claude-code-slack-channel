@@ -35,6 +35,7 @@ In round 1, grep plus reading already answered 33–35 of 36 easy questions corr
 - **Models.**
   - MiniMax-M3, through a headless agent harness with one shell tool: 3 runs per arm.
   - Grok (`grok-4.7-build` reported) through `grok -p`, with write and media tools removed: 1 run per arm. Each Grok run cost about $5, so three per arm would have overrun the approved budget.
+- **Repeating it.** [`recipe.md`](recipe.md) has the harnesses, versions, model settings, exact commands and arm instructions.
 - **Scoring.** A Claude subagent applied [`scorer.md`](scorer.md). It adjudicated the key from source before reading any answer, then scored every run against the adjudicated key. It could see run names. I re-checked three verdicts by hand, all on the hardest-looking cases: `minimax-ci-1` Q1 and Q7 (the 33-item answer), and `minimax-base-3` Q11 (the leanest baseline). All three were right.
 
 ## Results
