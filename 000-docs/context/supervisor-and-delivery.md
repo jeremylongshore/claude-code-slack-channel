@@ -41,6 +41,7 @@ The key's channel, thread and user id come from Slack event payloads. `sessionPa
 - `bun test server.test.ts -t 'ccsc-2kw'`: snippet delivery.
 
 ## Common mistakes
+- Assuming crash recovery or work tracking runs. `recoverOnStartup()`, `recordTurnStart()`, `recordTurnEnd()`, `beginWork()` and `endWork()` have no production caller, so no boot-time recovery sweep runs and `inFlight` stays empty, which leaves quiesce nothing to wait for. Tracked in `ccsc-zaa5` (#345).
 - Retrying after `deliverReplyDurably()` returns `queued`. The poller already owns the obligation, so a retry double-posts.
 - Posting a reply with `chat.postMessage` directly instead of through `createReplyPoster()`. Without the metadata stamp, dedup cannot see the post.
 - Adding a top-level field to `Session` without changing `SessionSchema`. The loader rejects the file and the key is quarantined.

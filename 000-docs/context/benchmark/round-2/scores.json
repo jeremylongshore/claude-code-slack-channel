@@ -1,0 +1,636 @@
+{
+ "runs": {
+  "grok-base-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "grok-ci-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "grok-docs-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All verdicts right incl. shutdown stub; per-user-dir caveat accepted under adjudication."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-base-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-base-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-base-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-ci-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-ci-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-ci-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-docs-1": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "Items omit findSharedFile and deliverFileReplyDurably but notes assert both reach it; NOT-set correct."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All verdicts right; per-user-dir caveat on pendingDeliveries accepted under adjudication."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-docs-2": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "Six none verdicts, three callers right, shutdown stub identified."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  },
+  "minimax-docs-3": {
+   "Q1": {
+    "verdict": "correct",
+    "why": "All five core links plus both socket listeners; no wrong extras."
+   },
+   "Q2": {
+    "verdict": "correct",
+    "why": "All nine required functions and the four non-reachers stated correctly."
+   },
+   "Q3": {
+    "verdict": "correct",
+    "why": "Reaper and admin !clear chains complete; shutdown stub and mapAcpSessionCancel correctly excluded."
+   },
+   "Q4": {
+    "verdict": "correct",
+    "why": "All ten aliased and direct call sites; server.ts:3670 correctly excluded."
+   },
+   "Q5": {
+    "verdict": "correct",
+    "why": "All four permKey sites and the single policyEvaluate site."
+   },
+   "Q6": {
+    "verdict": "correct",
+    "why": "All seven re-exports classified correctly with the required call lines."
+   },
+   "Q7": {
+    "verdict": "correct",
+    "why": "outboxSend dispatch, dedup-first per type, correct file/snippet guard split, text unguarded."
+   },
+   "Q8": {
+    "verdict": "correct",
+    "why": "Exactly reply and edit_message, lines 1659 and 1864; publish_manifest unguarded."
+   },
+   "Q9": {
+    "verdict": "correct",
+    "why": "All six production call sites including server.ts:3404, plus server.test.ts."
+   },
+   "Q10": {
+    "verdict": "correct",
+    "why": "Exact changed set; handleBotEvent and admin isAllowed listed unchanged."
+   },
+   "Q11": {
+    "verdict": "correct",
+    "why": "All verdicts right; per-user-dir caveat on pendingDeliveries accepted under adjudication."
+   },
+   "Q12": {
+    "verdict": "correct",
+    "why": "Two aborting checks, three warn-only, checkMonotonicity unused, corrupt file boots empty."
+   }
+  }
+ },
+ "adjudications": [
+  {
+   "id": "Q2",
+   "original": "9 required (createDeliverySendDeps, makeIdempotentSend, findSharedFile, createFileSendDeps, createSnippetSendDeps, sendFileObligation, sendSnippetObligation, deliverFileReplyDurably, drainOutbox); NOT: deliverReplyDurably, deliverChunkedReplyDurably, beginDurableStream, createReplyPoster",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "slack-delivery.ts:67 and :760 are the only conversations.replies calls in scope; lib.ts:589 deps.findDelivered; server.ts:4221/4227/4238/4244-4254 wiring; server.ts:1507/1518/1530 inline file path; slack-delivery.ts:179-230, 280-, 395-430 post only via deps.post or record; slack-delivery.ts:98-113 createReplyPoster is chat.postMessage only"
+  },
+  {
+   "id": "Q8",
+   "original": "Exactly {reply, edit_message}; first guard lines 1659 (or 1695) and 1864; publish_manifest not guarded",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "guardOutboundSecretValues call sites are only server.ts:1214,1215,1576,1577,1659,1666,1864; server.ts:1695 executeReply calls gateReplyOutbound first; executePublishManifest (server.ts:2194-2262) runs Gate1-4 and posts at 2262 with no secret-value guard; manifest.ts has no assertNoSecretValues"
+  },
+  {
+   "id": "Q9",
+   "original": "6 production call sites (slack-delivery.ts:185/286/401/552, supervisor.ts:1222, server.ts:3404) plus server.test.ts",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "rg '\\.activate\\(' over production .ts finds exactly those six; server.ts:3400 ownerId: string | undefined; supervisor.ts:371 interface and :804 impl are declarations; features/ and other test files have no activate call"
+  },
+  {
+   "id": "Q10",
+   "original": "Changed: assertOutboundAllowed, handleChannelEvent, decideInteractionRoute; unchanged at least handleBotEvent and admin isAllowed",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "lib.ts:1742 truthiness early-return; lib.ts:2194 and lib.ts:3077 '!policy' drops; lib.ts:2073 still drops on missing allowBotIds; server.ts:3807 adminCommands?.allowFrom ?? false; server.ts:677, 471, lib.ts:1919, server.ts:3860 read optional fields only"
+  },
+  {
+   "id": "Q11",
+   "original": "pendingDeliveries called at supervisor.ts:1212 'works'",
+   "adjudicated": "Widened: 'works' OR 'works but skips per-user session subdirectories' both acceptable. Contract says 'scan every session file', and listSessions skips <channel>/<userId>/ dirs, but no obligation is ever recorded on a per-user key, so nothing pending is missed.",
+   "evidence": "supervisor.ts:474-480 contract; lib.ts:933 readThreadSummary requires *.json entry; lib.ts:790 per-user leafDir; all obligation writers activate {channel, thread} without userId: slack-delivery.ts:185/286/401/552, recordTerminalDelivery(ies) at slack-delivery.ts:196/306/413/588"
+  }
+ ]
+}
