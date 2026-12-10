@@ -1,6 +1,6 @@
 # Context-layer benchmark — results (2026-12-09)
 
-**Tracking:** `ccsc-gmt3.2`, `ccsc-gmt3.7`. **Design:** [`../../005-AT-ARCH-agent-context-layer.md`](../../005-AT-ARCH-agent-context-layer.md).
+**Tracking:** `ccsc-gmt3.2`, `ccsc-gmt3.7`. **Round 2 (harder questions, MiniMax and Grok):** [`round-2/README.md`](round-2/README.md). **Design:** [`../../005-AT-ARCH-agent-context-layer.md`](../../005-AT-ARCH-agent-context-layer.md).
 
 ## Question
 

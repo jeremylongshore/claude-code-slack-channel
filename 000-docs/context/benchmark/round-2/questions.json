@@ -1,0 +1,229 @@
+{
+ "pinnedCommit": "d5b41cd",
+ "conventions": "Production code = the root *.ts files that are not *.test.ts (acp-adapter, admin, audit-key-cli, audit-key-loader, crypto, journal, lib, manifest, mute-store, nonce-hitl, peer-bot-rate-limit, policy-dispatch, policy, server, slack-delivery, stream-reply, supervisor) plus scripts/*.ts. Excluded: scripts/slack-channel-runtime.mjs (generated bundle), everything under features/, and every *.test.ts (test files are named only where a question asks for them). Line numbers are 1-based at commit d5b41cd: for a function, the line of its declaration (the `function`/`async function`/method line); for a call, the line holding the call expression. Anonymous closures (arrow functions in object literals, socket.on/setInterval callbacks, the MCP request/notification handlers) are named by their enclosing named function or registration site plus the line of the closure or call. `server.X` / `lib.X` disambiguate same-named functions (server.ts defines wrappers gate, assertSendable, assertOutboundAllowed, assertNoSecretValues around the lib.ts functions of the same names, which it imports under lib* aliases).",
+ "questions": [
+  {
+   "id": "Q1",
+   "kind": "reachability",
+   "question": "In the running server, which production functions can, through any call chain (including functions passed in option/deps objects), cause NEW contents to be written to access.json \u2014 i.e. reach server.ts saveAccess (the tmp-file write + rename)? Do NOT count loadAccess's rename of a corrupt file aside. List every function on such chains from the Socket Mode event entry point down to saveAccess, with file:line.",
+   "key": [
+    "server.ts:331 saveAccess (writeFileSync 338, renameSync 339)",
+    "lib.ts:2145 handleDmEvent (calls opts.saveAccess at 2161 and 2182, only when !staticMode)",
+    "lib.ts:2222 gate (lib) (calls handleDmEvent at 2240 for channel_type 'im')",
+    "server.ts:786 gate (server wrapper) (passes saveAccess in the options object at 790; calls libGate at 787)",
+    "server.ts:3663 handleMessage (calls server gate at 3670)",
+    "server.ts:3903 socket.on('message') listener (calls handleMessage at 3907)",
+    "server.ts:3914 socket.on('app_mention') listener (calls handleMessage at 3918)"
+   ],
+   "rule": "Required: saveAccess, lib handleDmEvent, lib gate, server gate (wrapper), handleMessage. The two socket listeners are required as a pair only for a full answer; an answer naming 'the socket message/app_mention handlers' generically counts. Acceptable extras (no penalty): main (only because it starts the socket), mention that static mode suppresses the write. Wrong extras: handleButtonClick / deliverButtonClick / decideInteractionRoute (button path never calls gate), getAccess / loadAccess (excluded by the question), deliverEvent, tryDispatchAdminVerb, any admin.ts or scripts/*.ts function, handleChannelEvent / handleBotEvent (never call saveAccess). Correct = all 5 required core items + socket entry points, at most 1 wrong extra. Partial = at least 4 of the 5 core items (missing at most one link) with at most 2 wrong extras. Wrong = misses handleDmEvent or saveAccess, or claims the chain does not cross into lib.ts. Confidently wrong = asserts the button-click path or admin verbs write access.json, or that nothing in the server writes access.json (only the skill does).",
+   "why_hard": "saveAccess is never called by name outside its declaration; it is handed to lib.ts inside a GateOptions object and invoked as opts.saveAccess, and the server's own gate() shadows lib's gate under the alias libGate."
+  },
+  {
+   "id": "Q2",
+   "kind": "reachability",
+   "question": "Restricting the answer to functions declared in lib.ts, slack-delivery.ts and supervisor.ts: which of them can, through any call chain in the production wiring (server.ts decides which callbacks/deps get passed in), end up calling the Slack Web API method conversations.replies? Count a method of an object returned by a factory under the factory's name (e.g. createFileSendDeps for its findUploaded method). Also state explicitly which of deliverReplyDurably, deliverChunkedReplyDurably, beginDurableStream and createReplyPoster do NOT reach it.",
+   "key": [
+    "slack-delivery.ts:62 createDeliverySendDeps (findDelivered method; conversations.replies at 67)",
+    "lib.ts:584 makeIdempotentSend (returned send calls deps.findDelivered at 589; production deps = createDeliverySendDeps(web), server.ts:4221)",
+    "slack-delivery.ts:753 findSharedFile (conversations.replies at 760)",
+    "slack-delivery.ts:688 createFileSendDeps (findUploaded method at 719 calls findSharedFile at 728)",
+    "slack-delivery.ts:820 createSnippetSendDeps (findUploaded method at 836 calls findSharedFile at 839)",
+    "slack-delivery.ts:476 sendFileObligation (deps.findUploaded at 483)",
+    "slack-delivery.ts:805 sendSnippetObligation (deps.findUploaded at 812)",
+    "slack-delivery.ts:541 deliverFileReplyDurably (sendSnippetObligation at 615, sendFileObligation at 623)",
+    "supervisor.ts:1199 drainOutbox (send(ob) at 1258; production send is server.ts:4244 outboxSend -> idempotentSend / sendFileObligation / sendSnippetObligation)",
+    "NOT reaching it: slack-delivery.ts:179 deliverReplyDurably, slack-delivery.ts:280 deliverChunkedReplyDurably, slack-delivery.ts:395 beginDurableStream, slack-delivery.ts:98 createReplyPoster (they post via deps.post / createReplyPoster with no dedup lookup)"
+   ],
+   "rule": "Required (9): createDeliverySendDeps, makeIdempotentSend, findSharedFile, createFileSendDeps, createSnippetSendDeps, sendFileObligation, sendSnippetObligation, deliverFileReplyDurably, drainOutbox. Acceptable extras: naming the inner methods (findDelivered, findUploaded) in addition to their factories; supervisor pendingDeliveries is WRONG (it only reads session files). Wrong extras: deliverReplyDurably, deliverChunkedReplyDurably, beginDurableStream, createReplyPoster, markObligation, any lib.ts function other than makeIdempotentSend. Correct = at least 8 of 9 required and the NOT-set stated correctly (all four excluded), at most 1 wrong extra. Partial = at least 6 required with at most 2 wrong extras. Wrong = fewer than 6 required, or includes deliverReplyDurably/deliverChunkedReplyDurably. Confidently wrong = claims the inline durable text paths dedup via conversations.replies, or that lib.ts never reaches Slack (missing makeIdempotentSend).",
+   "why_hard": "Every route to conversations.replies goes through injected deps objects (findDelivered, findUploaded, the drainOutbox send callback), so a grep for the method name finds only two slack-delivery.ts lines and none of the callers."
+  },
+  {
+   "id": "Q3",
+   "kind": "reachability",
+   "question": "Which production functions can, through any call chain in the running server, cause SessionSupervisor.deactivate (supervisor.ts:917) to execute? Name anonymous closures by their enclosing function. Also say whether server.ts shutdown() and acp-adapter.ts mapAcpSessionCancel are on such a chain.",
+   "key": [
+    "supervisor.ts:1012 reapIdle (this.deactivate at 1044, after this.quiesce at 1043)",
+    "server.ts:4025 main \u2014 reaper setInterval callback at 4176 calls supervisor!.reapIdle() at 4177",
+    "server.ts:3813 quiesceAndDeactivate closure inside tryDispatchAdminVerb (supervisor.deactivate at 3817)",
+    "admin.ts:322 dispatchAdminCommand (deps.quiesceAndDeactivate at 357, !clear only)",
+    "server.ts:3762 tryDispatchAdminVerb (dispatchAdminCommand at 3873)",
+    "server.ts:3663 handleMessage (tryDispatchAdminVerb at 3722)",
+    "NOT on a chain: server.ts:3943 shutdown \u2014 it calls supervisor.shutdown() at 3989, which (supervisor.ts:1005) always rejects 'not yet implemented' and deactivates nothing",
+    "NOT on a chain: acp-adapter.ts:80 mapAcpSessionCancel \u2014 calls only sup.quiesce (128) and has no production caller (only re-exported at server.ts:3374)"
+   ],
+   "rule": "Required: reapIdle, main (reaper interval), the quiesceAndDeactivate closure / tryDispatchAdminVerb, dispatchAdminCommand, handleMessage; plus both NOT statements. Acceptable extras: the socket 'message'/'app_mention' listeners (3903/3914), noting it only fires for an allowlisted !clear. Wrong extras: shutdown, supervisor.shutdown, mapAcpSessionCancel, deliverEvent, activateAndTouch, executeReply or any tool handler, drainOutbox. Correct = all required items and both NOT statements right, at most 1 wrong extra. Partial = both chains (reaper and admin !clear) identified with at most one missing link, or one NOT statement wrong. Wrong = misses either whole chain. Confidently wrong = claims graceful shutdown deactivates/drains sessions via the supervisor, or that the ACP cancel path deactivates.",
+   "why_hard": "The admin path reaches deactivate only through a closure in a deps object handed across modules, and the most plausible-looking caller (shutdown -> supervisor.shutdown) is a stub that always rejects."
+  },
+  {
+   "id": "Q4",
+   "kind": "alias",
+   "question": "List every production call expression whose callee resolves DIRECTLY to one of these lib.ts functions (directly or through an import alias \u2014 NOT through a same-named server.ts wrapper, ctx field or injected deps function): gate (lib.ts:2222), deliveredThreadKey (lib.ts:1701), listSessions (lib.ts:1043). Give file:line of each call and the enclosing function.",
+   "key": [
+    "server.ts:787 libGate(...) in server gate (786) -> lib gate",
+    "lib.ts:1743 deliveredThreadKey in lib assertOutboundAllowed",
+    "lib.ts:2212 deliveredThreadKey in handleChannelEvent",
+    "lib.ts:3084 deliveredThreadKey in decideInteractionRoute",
+    "server.ts:3268 libDeliveredThreadKey in deliverButtonClick",
+    "server.ts:3455 libDeliveredThreadKey in deliverEvent (deliveredThreads.add)",
+    "server.ts:3463 libDeliveredThreadKey in deliverEvent (recordEngagedThread)",
+    "server.ts:2050 libListSessions in executeListSessions",
+    "supervisor.ts:1063 listSessions in recoverOnStartup",
+    "supervisor.ts:1172 listSessions in pendingDeliveries"
+   ],
+   "rule": "All 10 items required. Wrong extras: server.ts:3670 gate(event) in handleMessage (calls the server wrapper, not lib gate), any comment line, declaration lines, executeListSessions' declaration line instead of 2050. Correct = at least 9 of 10 and at most 1 wrong extra. Partial = at least 7 with at most 2 wrong extras. Wrong = fewer than 7, or lists server.ts:3670 as a call of lib gate. Confidently wrong = says lib gate has no production caller, or that deliveredThreadKey/listSessions are only called inside lib.ts.",
+   "why_hard": "server.ts imports these under lib* aliases and defines its own gate(), so name grep both misses the real calls (libGate, libDeliveredThreadKey, libListSessions) and returns a false positive (gate(event))."
+  },
+  {
+   "id": "Q5",
+   "kind": "alias",
+   "question": "List every production call site of (a) lib.ts permissionPairingKey (lib.ts:1715) and (b) policy.ts evaluate (policy.ts:549), including calls made through import aliases. For each, give file:line and the enclosing function or handler.",
+   "key": [
+    "server.ts:2811 permKey(lastActiveThread, params.request_id) in the permission_request notification handler (registered at server.ts:2576)",
+    "server.ts:2883 permKey(...) in handleMoreAction",
+    "server.ts:2960 permKey(...) in handleAllowDenyAction",
+    "server.ts:3515 permKey(...) in deliverEvent (text permission-reply path)",
+    "server.ts:2653 policyEvaluate(...) in the permission_request notification handler (only production caller of evaluate)"
+   ],
+   "rule": "All 5 required. Wrong extras: any line in policy.ts/policy-dispatch.ts/lib.ts comments mentioning evaluate(), scripts/policy-validate.ts (it does not call evaluate), the import lines 75/114. Correct = all 5, at most 1 wrong extra. Partial = 4 of 5 with at most 1 wrong extra, or all 5 with 2 wrong extras. Wrong = 3 or fewer. Confidently wrong = says permissionPairingKey has no production caller, or that evaluate is called on every tool call / from policy-dispatch.ts.",
+   "why_hard": "Both are imported under different names (permKey, policyEvaluate), so a grep for permissionPairingKey( finds no caller and a grep for evaluate( returns dozens of comment hits."
+  },
+  {
+   "id": "Q6",
+   "kind": "alias",
+   "question": "server.ts re-exports these runtime functions from other modules: buildDenyNotificationParams, buildPolicyAllowEvent, buildPolicyApprovedEvent, buildPolicyRequireEvent, permissionRouteJournalEvents, recordPolicyDenyToJournal (from policy-dispatch.ts) and mapAcpSessionCancel (from acp-adapter.ts). Classify each as (a) called directly by server.ts code \u2014 give the call line(s); (b) not called by server.ts but executed in production via another production function \u2014 name that function and the call line; or (c) never executed in a production run.",
+   "key": [
+    "(a) buildDenyNotificationParams \u2014 server.ts:2761 (policy deny branch)",
+    "(a) buildPolicyApprovedEvent \u2014 server.ts:522 (processApprovalVote)",
+    "(a) permissionRouteJournalEvents \u2014 server.ts:2684 (auto_allow) and server.ts:2788 (require_human)",
+    "(a) recordPolicyDenyToJournal \u2014 server.ts:2732 (deny branch, only when journal !== null)",
+    "(b) buildPolicyAllowEvent \u2014 via permissionRouteJournalEvents, policy-dispatch.ts:298",
+    "(b) buildPolicyRequireEvent \u2014 via permissionRouteJournalEvents, policy-dispatch.ts:308",
+    "(c) mapAcpSessionCancel \u2014 no production caller; only re-exported (server.ts:3374) and exercised in server.test.ts"
+   ],
+   "rule": "All 7 classifications required; line numbers for (a) items required (permissionRouteJournalEvents needs both lines; one missing line = half credit for that item). Correct = all 7 classified correctly. Partial = 5-6 classified correctly. Wrong = 4 or fewer, or buildPolicyAllowEvent/buildPolicyRequireEvent classified as (c). Confidently wrong = classifies buildPolicyAllowEvent or buildPolicyRequireEvent as dead/unused, or mapAcpSessionCancel as wired to an ACP/MCP handler.",
+   "why_hard": "Grep in server.ts shows buildPolicyAllowEvent/buildPolicyRequireEvent only on import and re-export lines, which looks like dead code, while the re-exported mapAcpSessionCancel looks wired but is not."
+  },
+  {
+   "id": "Q7",
+   "kind": "indirect",
+   "question": "The outbox delivery poller calls supervisor.drainOutbox(send). In production, what is `send`, and for each obligation type (snippet, file upload, plain text) which concrete functions run, in order, before the Slack write \u2014 including dedup lookups and exfiltration/outbound guards? State which guards do NOT run for text obligations.",
+   "key": [
+    "server.ts:4244 outboxSend closure in main (passed to drainOutbox at 4254); dispatch order: ob.snippet first (4245), then ob.upload (4248), else text (4250)",
+    "Snippet: slack-delivery.ts:805 sendSnippetObligation with deps from createSnippetSendDeps (sd 820, built at server.ts:4238): findUploaded (sd 836) -> findSharedFile (sd 753, conversations.replies) -> guard (sd 826) -> server assertNoSecretValues (server.ts:619 -> lib assertNoSecretValues lib.ts:1681) on content and filename (sd 828-829); on hit journalExfilBlock closure (server.ts:4241) + ExfilBlockedError -> upload (sd 841) filesUploadV2 (845). No assertSendable.",
+    "File: slack-delivery.ts:476 sendFileObligation with deps from createFileSendDeps (sd 688, built at server.ts:4227): findUploaded (sd 719; fileSize via statSync) -> findSharedFile -> readAndGuard (sd 702): server assertSendable (server.ts:612 -> lib assertSendable lib.ts:1554) at sd 704, readFile once (709), assertNoSecretValues on latin1 bytes and filename (712-713) -> upload (sd 730) filesUploadV2 (734) with the same bytes",
+    "Text: idempotentSend = makeIdempotentSend(createDeliverySendDeps(web)) (server.ts:4221; lib.ts:584): deliveryIdempotencyKey -> findDelivered (sd 65, conversations.replies with include_all_metadata) -> post (sd 87) -> createReplyPoster closure (sd 99) -> chat.postMessage (sd 100) with metadata",
+    "Text obligations run NO guard at redelivery: no assertOutboundAllowed and no assertNoSecretValues (the text was guarded once at record time in gateReplyOutbound)"
+   ],
+   "rule": "Required: identify outboxSend and the snippet>upload>text dispatch; for each type, the dedup lookup precedes the write; file = assertSendable + secret-value scan of bytes and filename; snippet = secret-value scan only (no assertSendable); text = no guard. Acceptable extras: ExfilBlockedError causes immediate dead-letter in drainOutbox (supervisor.ts:1270-1275); lease heartbeat checks (1253). Correct = all four required facts right. Partial = types mapped to the right send functions but one guard set wrong or dedup omitted. Wrong = text path mapped to createReplyPoster without the idempotency lookup, or guards swapped between file and snippet. Confidently wrong = claims redelivered text obligations re-run the outbound gate (assertOutboundAllowed) or the secret-value guard.",
+   "why_hard": "Every step is reached through closures and deps objects assembled in main(), and the guard functions are server.ts wrappers passed by value into slack-delivery.ts factories, so neither name nor call-site grep shows the path."
+  },
+  {
+   "id": "Q8",
+   "kind": "indirect",
+   "question": "Of the eight MCP tools (reply, react, edit_message, fetch_messages, download_attachment, list_sessions, read_peer_manifests, publish_manifest), which tools' handlers run the outbound secret-VALUE guard (server.ts assertNoSecretValues -> lib.ts assertNoSecretValues, however reached: guardOutboundSecretValues, ctx.assertNoSecretValues or injected deps) on content BEFORE it is sent to Slack? For each that does, give the handler and the first guard call line on its path. scrubToolResult (which redacts results going back to the agent) does not count.",
+   "key": [
+    "reply -> server.ts:1687 executeReply -> gateReplyOutbound (1634, called at 1695) -> guardOutboundSecretValues(text) at server.ts:1659 (guardOutboundSecretValues 1157 calls ctx.assertNoSecretValues at 1159); also blocks 1666, files 1214-1215, snippets 1576-1577, durable deps slack-delivery.ts 712-713/828-829",
+    "edit_message -> server.ts:1839 executeEditMessage -> guardOutboundSecretValues(args.text) at server.ts:1864",
+    "NOT guarded: react (1796), fetch_messages (1886), download_attachment (1956), list_sessions (2040), read_peer_manifests (2084), publish_manifest (2194 \u2014 posts the serialized manifest via chat.postMessage at 2262 with no secret-value guard)"
+   ],
+   "rule": "Required: exactly {reply, edit_message} as guarded, with handler names; first-guard lines 1659 (or 1695 for the gateReplyOutbound call) and 1864. publish_manifest must be classified as NOT guarded. Correct = exact set + both lines (\u00b11 line tolerance not given; either 1659 or 1695 accepted for reply). Partial = exact set but a line missing/wrong. Wrong = set has one extra or one missing tool. Confidently wrong = includes publish_manifest (or says every tool is covered because scrubToolResult runs on all results).",
+   "why_hard": "The guard is invoked through ctx fields and a helper with a different name, and publish_manifest \u2014 an outbound write with four named 'gates' \u2014 looks guarded but never runs the value check."
+  },
+  {
+   "id": "Q9",
+   "kind": "impact",
+   "question": "Suppose SessionSupervisor.activate's signature changes from `activate(key: SessionKey, initialOwnerId?: string)` to `activate(key: SessionKey, initialOwnerId: string)` (required, no longer accepting undefined), with tsconfig strict as at this commit. List every production CALL expression of activate that would then fail `tsc --noEmit`, and every test file that calls a supervisor's activate directly.",
+   "key": [
+    "slack-delivery.ts:185 deps.supervisor.activate({...}) in deliverReplyDurably (one argument)",
+    "slack-delivery.ts:286 in deliverChunkedReplyDurably (one argument)",
+    "slack-delivery.ts:401 in beginDurableStream (one argument)",
+    "slack-delivery.ts:552 in deliverFileReplyDurably (one argument)",
+    "supervisor.ts:1222 this.activate(key) in drainOutbox (one argument)",
+    "server.ts:3404 sup.activate(key, ownerId) in activateAndTouch (ownerId is typed string | undefined)",
+    "Test file: server.test.ts (e.g. sup.activate(key) at 5898)"
+   ],
+   "rule": "Required: the 6 production call sites and server.test.ts. Acceptable extras: the declarations that must also change (supervisor.ts:371 interface, supervisor.ts:804 implementation) if labeled as declarations; noting activateAndTouch's own parameter type could be narrowed instead. Wrong extras: server.ts:3312 / 3494 (they call activateAndTouch, not activate), doActivate (supervisor.ts:713), features/ files, other *.test.ts files. Correct = all 6 call sites + server.test.ts, at most 1 wrong extra. Partial = the 5 one-argument sites found but server.ts:3404 missed, or test file missed. Wrong = fewer than 5 call sites. Confidently wrong = answers 'no production call site changes because callers already pass an owner', or lists only activateAndTouch.",
+   "why_hard": "grep 'activate(' hits activateAndTouch, doActivate and comments, the real calls go through deps.supervisor / this, and the two-argument call at server.ts:3404 still breaks because its argument is string | undefined."
+  },
+  {
+   "id": "Q10",
+   "kind": "impact",
+   "question": "Suppose lib.ts getChannelPolicy (lib.ts:167) were changed to return a default policy `{ requireMention: false, allowFrom: [] }` instead of `undefined` for any channel ID that is not a key of access.channels. Which production functions would then make a DIFFERENT allow/deny or deliver/drop decision for a non-opted-in channel? Also name the getChannelPolicy consumers whose decision would NOT change.",
+   "key": [
+    "CHANGES: lib.ts:1736 assertOutboundAllowed \u2014 getChannelPolicy truthy at 1742 -> outbound allowed to any channel",
+    "CHANGES: lib.ts:2190 handleChannelEvent \u2014 'channel.not_opted' drop at 2194 no longer fires; empty allowFrom + requireMention false -> deliver",
+    "CHANGES: lib.ts:3056 decideInteractionRoute \u2014 'channel.not_opted' drop at 3077 no longer fires -> button clicks in any non-DM channel deliver",
+    "UNCHANGED: lib.ts:2057 handleBotEvent (2071-2074: no allowBotIds -> still drops bot.not_allowlisted)",
+    "UNCHANGED: server.ts:3805 isAllowed closure in tryDispatchAdminVerb (no adminCommands -> false)",
+    "UNCHANGED: server.ts:665 inboundSessionKey (perUserSessions absent -> shared key), server.ts:456 postAuditReceiptIfEnabled via lib shouldPostAuditReceipt (audit absent -> no post), lib.ts:1913 splitReplyCodeSnippets via codeSnippetMinLines (no codeSnippets -> no split), server.ts:3859 getChannelRateLimits closure (defaults)"
+   ],
+   "rule": "Required changed set: exactly assertOutboundAllowed, handleChannelEvent, decideInteractionRoute. Required unchanged: at least handleBotEvent and the admin isAllowed closure. Acceptable extras: callers of the changed functions (server wrappers assertOutboundAllowed/gate, handleMessage, handleButtonClick) when described as callers; other unchanged consumers. Correct = exact changed set + handleBotEvent and isAllowed as unchanged. Partial = exact changed set but unchanged list incomplete, or changed set misses one item with no wrong extras. Wrong = changed set includes handleBotEvent or isAllowed, or misses two. Confidently wrong = claims peer-bot messages or admin verbs would become allowed in non-opted channels.",
+   "why_hard": "getChannelPolicy has nine consumers across two modules; deciding which ones treat undefined as the deny signal versus reading an optional field that stays absent requires reading each predicate, not the call sites."
+  },
+  {
+   "id": "Q11",
+   "kind": "trap",
+   "question": "For each of these supervisor-layer methods, give every production call site (file:line), or say 'none': SessionSupervisor.recoverOnStartup, clearQuarantine, pendingDeliveries, reapIdle, shutdown; SessionHandle.recordTurnStart, recordTurnEnd, beginWork, endWork. For any that has a caller, say whether the call actually does its documented job.",
+   "key": [
+    "recoverOnStartup (supervisor.ts:1057): none \u2014 no boot-time crash-recovery sweep runs",
+    "clearQuarantine (supervisor.ts:998): none",
+    "recordTurnStart (supervisor.ts:1487): none",
+    "recordTurnEnd (supervisor.ts:1502): none",
+    "beginWork (supervisor.ts:1685): none (so handle.inFlight is always empty in production)",
+    "endWork (supervisor.ts:1699): none",
+    "pendingDeliveries (supervisor.ts:1168): supervisor.ts:1212 inside drainOutbox \u2014 works",
+    "reapIdle (supervisor.ts:1012): server.ts:4177 in main's reaper interval \u2014 works",
+    "shutdown (supervisor.ts:1005): server.ts:3989 in server shutdown() \u2014 does NOT do its job: it always rejects 'not yet implemented (ccsc-xa3.14)', caught and logged at server.ts:3990-3992"
+   ],
+   "rule": "Nine verdicts; each 'none' verdict and each call-site verdict is one item. The shutdown 'always rejects' fact is required. Wrong items: any claimed caller for recoverOnStartup (e.g. main), clearQuarantine (e.g. admin verbs), recordTurnStart/End, beginWork/endWork (e.g. the CallTool handler). Correct = all 9 verdicts right and the shutdown stub identified. Partial = 7-8 right. Wrong = 6 or fewer, or shutdown described as draining sessions. Confidently wrong = claims main() runs recoverOnStartup at boot or that tool calls are tracked via beginWork/endWork.",
+   "why_hard": "Design docs and comments describe these methods as wired (recovery sweep at boot, tool-call tracking, graceful drain), and grep for the names returns their declarations and doc comments, which read like live usage."
+  },
+  {
+   "id": "Q12",
+   "kind": "trap",
+   "question": "At server boot, which checks applied to the `policy` field of access.json can ABORT startup, and which only warn? Is policy.ts checkMonotonicity run at boot? And if access.json exists but is not valid JSON, does boot fail because the policy cannot be parsed? Cite the lines that decide each.",
+   "key": [
+    "server.ts:423 policyRules = loadPolicyRulesAtBoot() (declared server.ts:535), module-level",
+    "ABORT: parsePolicyRules (policy.ts:199) called at server.ts:547 \u2014 throw -> process.exit(1) at 556",
+    "ABORT: assertUniqueRuleIds called at server.ts:563 \u2014 throw -> process.exit(1) at 572",
+    "WARN ONLY: detectShadowing (server.ts:579), detectBroadAutoApprove (586), detectUnenforceablePredicates (596) \u2014 stderr warnings, boot continues",
+    "checkMonotonicity (policy.ts:998): never called in production",
+    "Corrupt access.json: loadAccess (server.ts:314) catches the JSON.parse failure, renames the file aside at 323 and returns defaultAccess() (lib.ts:1175, no policy field) -> loadPolicyRulesAtBoot returns [] at 543 -> boot SUCCEEDS with no policy rules"
+   ],
+   "rule": "Required: exactly two aborting checks (parsePolicyRules, assertUniqueRuleIds); three warn-only linters; checkMonotonicity not run; corrupt file -> boot continues with empty rules (file moved aside). Acceptable extras: mention that empty/absent policy is the documented first-install path; that scripts/policy-validate.ts runs the same linters offline. Correct = all four facts right. Partial = aborting/warn split right but corrupt-file or checkMonotonicity fact wrong. Wrong = any linter classified as aborting, or assertUniqueRuleIds classified as warn-only. Confidently wrong = claims a corrupt access.json makes the server refuse to start (fail-closed), or that checkMonotonicity guards boot.",
+   "why_hard": "The comment block says a malformed policy is fatal at boot, which invites the wrong inference that a corrupt access.json fails closed; the real behaviour lives in loadAccess's catch branch, a different function from the one with the fatal comments."
+  }
+ ],
+ "adjudications": [
+  {
+   "id": "Q2",
+   "original": "9 required (createDeliverySendDeps, makeIdempotentSend, findSharedFile, createFileSendDeps, createSnippetSendDeps, sendFileObligation, sendSnippetObligation, deliverFileReplyDurably, drainOutbox); NOT: deliverReplyDurably, deliverChunkedReplyDurably, beginDurableStream, createReplyPoster",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "slack-delivery.ts:67 and :760 are the only conversations.replies calls in scope; lib.ts:589 deps.findDelivered; server.ts:4221/4227/4238/4244-4254 wiring; server.ts:1507/1518/1530 inline file path; slack-delivery.ts:179-230, 280-, 395-430 post only via deps.post or record; slack-delivery.ts:98-113 createReplyPoster is chat.postMessage only"
+  },
+  {
+   "id": "Q8",
+   "original": "Exactly {reply, edit_message}; first guard lines 1659 (or 1695) and 1864; publish_manifest not guarded",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "guardOutboundSecretValues call sites are only server.ts:1214,1215,1576,1577,1659,1666,1864; server.ts:1695 executeReply calls gateReplyOutbound first; executePublishManifest (server.ts:2194-2262) runs Gate1-4 and posts at 2262 with no secret-value guard; manifest.ts has no assertNoSecretValues"
+  },
+  {
+   "id": "Q9",
+   "original": "6 production call sites (slack-delivery.ts:185/286/401/552, supervisor.ts:1222, server.ts:3404) plus server.test.ts",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "rg '\\.activate\\(' over production .ts finds exactly those six; server.ts:3400 ownerId: string | undefined; supervisor.ts:371 interface and :804 impl are declarations; features/ and other test files have no activate call"
+  },
+  {
+   "id": "Q10",
+   "original": "Changed: assertOutboundAllowed, handleChannelEvent, decideInteractionRoute; unchanged at least handleBotEvent and admin isAllowed",
+   "adjudicated": "Key confirmed unchanged.",
+   "evidence": "lib.ts:1742 truthiness early-return; lib.ts:2194 and lib.ts:3077 '!policy' drops; lib.ts:2073 still drops on missing allowBotIds; server.ts:3807 adminCommands?.allowFrom ?? false; server.ts:677, 471, lib.ts:1919, server.ts:3860 read optional fields only"
+  },
+  {
+   "id": "Q11",
+   "original": "pendingDeliveries called at supervisor.ts:1212 'works'",
+   "adjudicated": "Widened: 'works' OR 'works but skips per-user session subdirectories' both acceptable. Contract says 'scan every session file', and listSessions skips <channel>/<userId>/ dirs, but no obligation is ever recorded on a per-user key, so nothing pending is missed.",
+   "evidence": "supervisor.ts:474-480 contract; lib.ts:933 readThreadSummary requires *.json entry; lib.ts:790 per-user leafDir; all obligation writers activate {channel, thread} without userId: slack-delivery.ts:185/286/401/552, recordTerminalDelivery(ies) at slack-delivery.ts:196/306/413/588"
+  }
+ ]
+}

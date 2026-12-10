@@ -56,6 +56,8 @@ A lesson is recorded only when it is reusable beyond the task that found it. It 
 
 Twelve questions were written by an agent that never saw this design: six visible and six sealed until the tooling was frozen. They cover definitions, callers, dependents, state ownership, external effects, authorization checks, related tests, diff impact and duplicate abstractions. The answer key was verified against source at a pinned commit. Each arm is answered by three fresh sessions on the same model: grep only, grep plus LSP, grep plus `code-intel`, and grep plus the module notes. Per question we record correct, wrong, confidently wrong or unanswered, plus tool calls, tokens and time. Results are committed under `000-docs/context/benchmark/`.
 
+Result, two rounds: no arm improved accuracy. In round 1 (Claude Sonnet, 12 easy questions), grep alone scored 33 of 36. In round 2 (MiniMax-M3 and Grok, 12 questions built to defeat grep), every arm scored every question. Agents ignored the LSP and the index unless told to use them, and forcing the index made runs slower. The layer therefore stays as built: the index is optional and silent, the LSP is off, and the notes are kept for invariants and traps, which the code alone does not state.
+
 ## What this does not change
 
 The runtime, the committed Node bundle, the gates and their thresholds, and every security boundary in [`THREAT-MODEL.md`](THREAT-MODEL.md) stay as they are. When a module note and a design doc disagree, the design doc wins and the note is fixed.

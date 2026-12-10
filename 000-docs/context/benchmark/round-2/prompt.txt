@@ -1,0 +1,35 @@
+You are answering code-understanding questions about the TypeScript repository in your current working directory (a Slack <-> Claude Code bridge). Answer from the source only. Do not read anything outside the current directory, and do not modify, create or delete any file.
+
+Conventions: Production code = the root *.ts files that are not *.test.ts (acp-adapter, admin, audit-key-cli, audit-key-loader, crypto, journal, lib, manifest, mute-store, nonce-hitl, peer-bot-rate-limit, policy-dispatch, policy, server, slack-delivery, stream-reply, supervisor) plus scripts/*.ts. Excluded: scripts/slack-channel-runtime.mjs (generated bundle), everything under features/, and every *.test.ts (test files are named only where a question asks for them). Line numbers are 1-based at commit d5b41cd: for a function, the line of its declaration (the `function`/`async function`/method line); for a call, the line holding the call expression. Anonymous closures (arrow functions in object literals, socket.on/setInterval callbacks, the MCP request/notification handlers) are named by their enclosing named function or registration site plus the line of the closure or call. `server.X` / `lib.X` disambiguate same-named functions (server.ts defines wrappers gate, assertSendable, assertOutboundAllowed, assertNoSecretValues around the lib.ts functions of the same names, which it imports under lib* aliases).
+<ARM INSTRUCTION, if any>
+
+QUESTIONS
+
+Q1 (reachability): In the running server, which production functions can, through any call chain (including functions passed in option/deps objects), cause NEW contents to be written to access.json — i.e. reach server.ts saveAccess (the tmp-file write + rename)? Do NOT count loadAccess's rename of a corrupt file aside. List every function on such chains from the Socket Mode event entry point down to saveAccess, with file:line.
+
+Q2 (reachability): Restricting the answer to functions declared in lib.ts, slack-delivery.ts and supervisor.ts: which of them can, through any call chain in the production wiring (server.ts decides which callbacks/deps get passed in), end up calling the Slack Web API method conversations.replies? Count a method of an object returned by a factory under the factory's name (e.g. createFileSendDeps for its findUploaded method). Also state explicitly which of deliverReplyDurably, deliverChunkedReplyDurably, beginDurableStream and createReplyPoster do NOT reach it.
+
+Q3 (reachability): Which production functions can, through any call chain in the running server, cause SessionSupervisor.deactivate (supervisor.ts:917) to execute? Name anonymous closures by their enclosing function. Also say whether server.ts shutdown() and acp-adapter.ts mapAcpSessionCancel are on such a chain.
+
+Q4 (alias): List every production call expression whose callee resolves DIRECTLY to one of these lib.ts functions (directly or through an import alias — NOT through a same-named server.ts wrapper, ctx field or injected deps function): gate (lib.ts:2222), deliveredThreadKey (lib.ts:1701), listSessions (lib.ts:1043). Give file:line of each call and the enclosing function.
+
+Q5 (alias): List every production call site of (a) lib.ts permissionPairingKey (lib.ts:1715) and (b) policy.ts evaluate (policy.ts:549), including calls made through import aliases. For each, give file:line and the enclosing function or handler.
+
+Q6 (alias): server.ts re-exports these runtime functions from other modules: buildDenyNotificationParams, buildPolicyAllowEvent, buildPolicyApprovedEvent, buildPolicyRequireEvent, permissionRouteJournalEvents, recordPolicyDenyToJournal (from policy-dispatch.ts) and mapAcpSessionCancel (from acp-adapter.ts). Classify each as (a) called directly by server.ts code — give the call line(s); (b) not called by server.ts but executed in production via another production function — name that function and the call line; or (c) never executed in a production run.
+
+Q7 (indirect): The outbox delivery poller calls supervisor.drainOutbox(send). In production, what is `send`, and for each obligation type (snippet, file upload, plain text) which concrete functions run, in order, before the Slack write — including dedup lookups and exfiltration/outbound guards? State which guards do NOT run for text obligations.
+
+Q8 (indirect): Of the eight MCP tools (reply, react, edit_message, fetch_messages, download_attachment, list_sessions, read_peer_manifests, publish_manifest), which tools' handlers run the outbound secret-VALUE guard (server.ts assertNoSecretValues -> lib.ts assertNoSecretValues, however reached: guardOutboundSecretValues, ctx.assertNoSecretValues or injected deps) on content BEFORE it is sent to Slack? For each that does, give the handler and the first guard call line on its path. scrubToolResult (which redacts results going back to the agent) does not count.
+
+Q9 (impact): Suppose SessionSupervisor.activate's signature changes from `activate(key: SessionKey, initialOwnerId?: string)` to `activate(key: SessionKey, initialOwnerId: string)` (required, no longer accepting undefined), with tsconfig strict as at this commit. List every production CALL expression of activate that would then fail `tsc --noEmit`, and every test file that calls a supervisor's activate directly.
+
+Q10 (impact): Suppose lib.ts getChannelPolicy (lib.ts:167) were changed to return a default policy `{ requireMention: false, allowFrom: [] }` instead of `undefined` for any channel ID that is not a key of access.channels. Which production functions would then make a DIFFERENT allow/deny or deliver/drop decision for a non-opted-in channel? Also name the getChannelPolicy consumers whose decision would NOT change.
+
+Q11 (trap): For each of these supervisor-layer methods, give every production call site (file:line), or say 'none': SessionSupervisor.recoverOnStartup, clearQuarantine, pendingDeliveries, reapIdle, shutdown; SessionHandle.recordTurnStart, recordTurnEnd, beginWork, endWork. For any that has a caller, say whether the call actually does its documented job.
+
+Q12 (trap): At server boot, which checks applied to the `policy` field of access.json can ABORT startup, and which only warn? Is policy.ts checkMonotonicity run at boot? And if access.json exists but is not valid JSON, does boot fail because the policy cannot be parsed? Cite the lines that decide each.
+
+List items as "file:line symbol" (line = the declaration or call line). Give exactly the items asked for. Do not pad with guesses: a wrong extra item counts against you. If you are unsure, say so in notes and lower your confidence instead of guessing.
+
+Your FINAL message must be ONLY this JSON, nothing else:
+{"answers":[{"id":"Q1","items":["file:line symbol", "..."],"notes":"short rationale","confidence":"high|medium|low"}, ...]}
