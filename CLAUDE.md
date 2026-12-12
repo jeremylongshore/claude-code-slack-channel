@@ -194,21 +194,20 @@ Design and limits: [`000-docs/005-AT-ARCH-agent-context-layer.md`](000-docs/005-
 
 **Before implementing**
 
-- Search for an existing helper before writing one. Read the module note's *Interfaces* section, and grep `lib.ts` and the sibling modules. If the maintainer's code index is installed (the session-start line shows it), `node "$CODE_INTEL_HOME/code-intel.mjs" similar <name>` lists declarations with overlapping names.
-- Find who calls what you are changing: `code-intel callers <name>`, or grep. Do not trust the LSP's find-references for this. In a fresh session it searches only files already open, and it has returned a declaration alone for a function with several callers.
+- Search for an existing helper before writing one. Read the module note's *Interfaces* section, and grep `lib.ts` and the sibling modules.
+- Find who calls what you are changing with grep, and search for the aliases too (below). Do not trust the LSP's find-references for this. In a fresh session it searches only files already open, and it has returned a declaration alone for a function with several callers.
 - Remember the wrappers. `server.ts` defines `gate()`, `assertSendable()`, `assertOutboundAllowed()` and `assertNoSecretValues()` as wrappers around the `lib.ts` functions of the same names, which it imports under aliases. Know which one you are reading and which one you are calling.
 
 **Before changing a guard or an effectful function**
 
-- List every guard call site with `code-intel auth`; the guard names are in `.code-intel/profile.json`.
-- `code-intel impact <files>` prints the dependent modules, the test files and the `bun test` line to run. It escalates to the full suite for bundle inputs and pinned files. An empty answer is a scan result, not proof.
+- Grep every guard call site before you change one. The guards are `gate`, `assertSendable`, `assertOutboundAllowed`, `assertPublishAllowed`, `assertNoSecretValues`, `evaluate` (imported as `policyEvaluate`), `dispatchAdminCommand`, `verifyNonce` and `PERMISSION_REPLY_RE`.
+- Run the tests of every module that imports what you changed. Run the full suite (`bun test`) after any change to `package.json`, `bun.lock`, `tsconfig.json`, `scripts/build-runtime.mjs`, `features/`, `.github/workflows/`, `stryker.conf.mjs` or `.dependency-cruiser.js`: these are runtime-bundle inputs or files pinned by `.harness-hash`, so rebuild the bundle and re-pin where that applies.
 
 **Before closing**
 
 - Record what you verified in the bead's close reason.
 - If a module note is now wrong, fix it in the same change. `bun scripts/check-context-docs.ts` (a CI step) fails when a note cites a symbol that no longer exists. Notes cite symbols, never line numbers.
 - Record a lesson only if it would help in another task. Give the problem, cause, fix, the test that proves it, and the files and commits. Never include secrets, tokens or maintainer infrastructure details. Lessons go to the maintainer's knowledge base, never into this repo. Cite only curated results from it.
-- When the code index answers wrongly, file a bead labelled `context-index` with the query and the right answer.
 
 ## Security Architecture (critical context)
 
