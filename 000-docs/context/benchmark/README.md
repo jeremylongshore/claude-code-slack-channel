@@ -48,7 +48,7 @@ There are 12 partials. One is on Q2: a baseline run counted the definition as a 
 ## Decisions taken from this
 
 - `typescript-lsp` stays disabled for this project (`000-docs/005`).
-- The code-intel profile and the session-start line stay. They are cheap and silent when unused, and they serve sessions that do reach for the index. They are not an accuracy claim.
+- The code-intel profile and the session-start line stayed at the time, as cheap and silent extras. Both were removed on 2026-12-12 when the maintainer retired the shared tool (`000-docs/005`).
 - The module notes and their CI citation check stay. They cost nothing measurable, and they are the only layer that carries invariants and common mistakes.
 - The outbound note now says plainly that `scrubToolResult()` is not an outbound guard. It changed after every arm had run.
 - A harder benchmark, built from real change tasks and multi-hop questions, is filed as `ccsc-gmt3.11`.
