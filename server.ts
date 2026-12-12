@@ -82,6 +82,7 @@ import {
   sanitizeFilename,
   splitReplyCodeSnippets,
   stripBotMention,
+  toolSessionKey,
   validateSendableRoots,
 } from './lib.ts'
 import {
@@ -188,6 +189,7 @@ import {
   createSessionSupervisor,
   resolveIdleMs,
   resolveMaxConcurrentSessions,
+  runTracked,
   type SessionSupervisor,
 } from './supervisor.ts'
 
@@ -2447,6 +2449,9 @@ function scrubToolResult(result: ToolResult, toolName: string): ToolResult {
   return { ...result, content }
 }
 
+// Monotonic per-process id for tool calls tracked as session work (ccsc-zaa5).
+let toolCallSeq = 0
+
 mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name } = request.params
   let args = (request.params.arguments || {}) as Record<string, any>
@@ -2500,9 +2505,14 @@ mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
       INBOX_DIR,
       DEFAULT_CHUNK_LIMIT,
     }
+    // ccsc-zaa5 — register the call as in-flight work on its live session, so
+    // the idle reaper and quiesce wait for it and shutdown can abort it.
+    const result = await runTracked(supervisor, toolSessionKey(args), `tool-${++toolCallSeq}`, () =>
+      handler(args, ctx),
+    )
     // ccsc-z0n.2 — scrub the result of any declared secret value before it
     // crosses back to the agent (defense-in-depth; see scrubToolResult).
-    return scrubToolResult(await handler(args, ctx), name)
+    return scrubToolResult(result, name)
   }
   return {
     content: [{ type: 'text', text: `Unknown tool: ${name}` }],

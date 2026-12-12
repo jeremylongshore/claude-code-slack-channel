@@ -89,6 +89,7 @@ import {
   sessionPath,
   shouldPostAuditReceipt,
   splitReplyCodeSnippets,
+  toolSessionKey,
   validateSendableRoots,
 } from './lib.ts'
 import {
@@ -5947,9 +5948,160 @@ describe('createSessionSupervisor.activate', () => {
     expect(handle.state).toBe('active')
   })
 
-  test('shutdown is a staged stub that rejects with a bead pointer', async () => {
+  // ccsc-zaa5: shutdown and tool-call work tracking.
+  const inFlightOf = (h: unknown) => (h as { inFlight: Map<string, AbortController> }).inFlight
+
+  test('shutdown deactivates every live handle, logs it, and blocks later activation', async () => {
     const sup = makeSupervisor()
-    await expect(sup.shutdown()).rejects.toThrow(/xa3\.14/)
+    const other = { channel: 'C_SUP', thread: 'T2.0' }
+    const h1 = await sup.activate(key, 'U_A')
+    const h2 = await sup.activate(other, 'U_B')
+    await sup.shutdown()
+    expect(h1.state).toBe('deactivating')
+    expect(h2.state).toBe('deactivating')
+    expect(logged.some((l) => l.event === 'session.shutdown' && l.fields?.live === 2)).toBe(true)
+    expect(logged.filter((l) => l.event === 'session.deactivate')).toHaveLength(2)
+    await expect(sup.activate(key)).rejects.toThrow(/shut down/)
+  })
+
+  test('a second shutdown joins the first instead of running again', async () => {
+    const sup = makeSupervisor()
+    await sup.activate(key, 'U_A')
+    const first = sup.shutdown()
+    expect(sup.shutdown()).toBe(first)
+    await first
+    expect(logged.filter((l) => l.event === 'session.shutdown')).toHaveLength(1)
+  })
+
+  test('shutdown aborts in-flight tool calls instead of waiting for them', async () => {
+    const sup = makeSupervisor()
+    const handle = await sup.activate(key, 'U_A')
+    const release = sup.trackWork(key, 'req-1')
+    expect(release).not.toBeNull()
+    const ctrl = inFlightOf(handle).get('req-1')
+    // The tool call never settles; shutdown must still finish.
+    await sup.shutdown()
+    expect(ctrl?.signal.aborted).toBe(true)
+    expect(inFlightOf(handle).size).toBe(0)
+    expect(handle.state).toBe('deactivating')
+    release?.() // a late release after shutdown is harmless
+  })
+
+  test('shutdown leaves a quarantined handle alone and still closes the rest', async () => {
+    const sup = makeSupervisor()
+    const other = { channel: 'C_SUP', thread: 'T2.0' }
+    const bad = await sup.activate(key, 'U_A')
+    const good = await sup.activate(other, 'U_B')
+    ;(bad as unknown as { markQuarantined(): void }).markQuarantined()
+    await sup.shutdown()
+    expect(bad.state).toBe('quarantined')
+    expect(good.state).toBe('deactivating')
+  })
+
+  test('trackWork never activates a session and attaches work to an active handle', async () => {
+    const sup = makeSupervisor()
+    const early = sup.trackWork(key, 'req-0')
+    expect(existsSync(join(tmpRoot, 'sessions'))).toBe(false)
+    early()
+    const handle = await sup.activate(key, 'U_A')
+    expect(inFlightOf(handle).size).toBe(0) // released before activation: nothing carried over
+    const release = sup.trackWork(key, 'req-1')
+    expect(inFlightOf(handle).has('req-1')).toBe(true)
+    release()
+    release()
+    expect(inFlightOf(handle).size).toBe(0)
+  })
+
+  test('a handle activated while a call is running inherits the call (reloaded session)', async () => {
+    const sup = makeSupervisor()
+    // Greptile on #348: a durable reply to a reaped session activates inside
+    // the handler, after runTracked registered the call.
+    const release = sup.trackWork(key, 'req-1')
+    const handle = await sup.activate(key, 'U_A')
+    expect(inFlightOf(handle).has('req-1')).toBe(true)
+    let drained = false
+    const q = sup.quiesce(key).then(() => {
+      drained = true
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(drained).toBe(false)
+    release()
+    await q
+    expect(drained).toBe(true)
+  })
+
+  test('work registered while a handle quiesces is not added to it but carries to the next activation', async () => {
+    const sup = makeSupervisor()
+    await sup.activate(key, 'U_A')
+    const draining = sup.quiesce(key)
+    const release = sup.trackWork(key, 'req-2')
+    await draining
+    await sup.deactivate(key)
+    const again = await sup.activate(key)
+    expect(inFlightOf(again).has('req-2')).toBe(true)
+    release()
+    expect(inFlightOf(again).size).toBe(0)
+  })
+
+  test('shutdown closes a handle whose activation was still in progress', async () => {
+    const sup = makeSupervisor()
+    // Greptile on #348: an activation awaiting its file I/O must not escape.
+    const pending = sup.activate(key, 'U_A')
+    const done = sup.shutdown()
+    const handle = await pending
+    await done
+    expect(handle.state).toBe('deactivating')
+  })
+
+  test('quiesce waits for work registered through trackWork', async () => {
+    const sup = makeSupervisor()
+    await sup.activate(key, 'U_A')
+    const release = sup.trackWork(key, 'req-1')
+    let drained = false
+    const q = sup.quiesce(key).then(() => {
+      drained = true
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(drained).toBe(false)
+    release?.()
+    await q
+    expect(drained).toBe(true)
+  })
+
+  test('the idle reaper skips a session with a tracked tool call and reaps it after release', async () => {
+    const { createSessionSupervisor } =
+      require('./supervisor.ts') as typeof import('./supervisor.ts')
+    const sup = createSessionSupervisor({
+      stateRoot: tmpRoot,
+      log: () => {},
+      clock: () => nowValue,
+      idleMs: 1000,
+    })
+    const handle = await sup.activate(key, 'U_A')
+    const release = sup.trackWork(key, 'req-1')
+    nowValue += 5000
+    await sup.reapIdle()
+    expect(handle.state).toBe('active')
+    release?.()
+    await sup.reapIdle()
+    expect(handle.state).toBe('deactivating')
+  })
+
+  test('deactivate waits for an update already saving, and the saved value survives', async () => {
+    const sup = makeSupervisor()
+    const handle = await sup.activate(key, 'U_A')
+    // Let the update take the write mutex and start its save before teardown
+    // begins, so its save and deactivate's final save would otherwise race.
+    const updated = handle.update((s) => ({ ...s, ownerId: 'U_LATE' }))
+    await Promise.resolve()
+    await Promise.resolve()
+    await sup.quiesce(key)
+    await sup.deactivate(key)
+    await updated
+    const { loadSession: load } = require('./lib.ts') as typeof import('./lib.ts')
+    const { sessionPath } = require('./lib.ts') as typeof import('./lib.ts')
+    const onDisk = await load(tmpRoot, sessionPath(tmpRoot, key))
+    expect(onDisk.ownerId).toBe('U_LATE')
   })
 
   test('handle.update on an active handle resolves (ccsc-9d9 implemented)', async () => {
@@ -14338,6 +14490,7 @@ describe('Supervisor wiring (ccsc-jqs)', () => {
       deactivate: async () => {},
       clearQuarantine: () => {},
       reapIdle: async () => {},
+      trackWork: () => () => {},
       recoverOnStartup: async () => ({ scanned: 0, requeued: [], orphaned: [] }),
       pendingDeliveries: async () => [],
       drainOutbox: async () => ({ scanned: 0, delivered: [], deadLettered: [], skipped: [] }),
@@ -20806,5 +20959,72 @@ describe('policy-validate.ts reports what the server warns about at boot (ccsc-2
       },
     ])
     expect(out).toMatchObject({ ok: true, count: 2, unenforceable: [] })
+  })
+})
+
+describe('ccsc-zaa5 — tool calls are tracked as session work', () => {
+  test('toolSessionKey reads chat_id or channel plus thread_ts', () => {
+    expect(toolSessionKey({ chat_id: 'C1', thread_ts: '1.2', text: 'x' })).toEqual({
+      channel: 'C1',
+      thread: '1.2',
+    })
+    expect(toolSessionKey({ channel: 'C2', thread_ts: '3.4' })).toEqual({
+      channel: 'C2',
+      thread: '3.4',
+    })
+    // chat_id wins over channel when both are present
+    expect(toolSessionKey({ chat_id: 'C1', channel: 'C9', thread_ts: '1.2' })?.channel).toBe('C1')
+  })
+
+  test('toolSessionKey returns null without a channel or a thread', () => {
+    expect(toolSessionKey({ chat_id: 'C1' })).toBeNull()
+    expect(toolSessionKey({ chat_id: 'C1', thread_ts: '' })).toBeNull()
+    expect(toolSessionKey({ chat_id: '', thread_ts: '1.2' })).toBeNull()
+    expect(toolSessionKey({ thread_ts: '1.2' })).toBeNull()
+    expect(toolSessionKey({ chat_id: 7, thread_ts: '1.2' })).toBeNull()
+    expect(toolSessionKey({ chat_id: 'C1', thread_ts: 12 })).toBeNull()
+  })
+
+  test('runTracked holds work while fn runs and releases it on success and on throw', async () => {
+    const { runTracked } = require('./supervisor.ts') as typeof import('./supervisor.ts')
+    const events: string[] = []
+    const sup = {
+      trackWork: (k: { channel: string; thread: string }, id: string) => {
+        events.push(`begin ${k.channel}/${k.thread} ${id}`)
+        return () => events.push(`end ${id}`)
+      },
+    } as unknown as import('./supervisor.ts').SessionSupervisor
+    const key = { channel: 'C1', thread: '1.2' }
+    const out = await runTracked(sup, key, 'r1', async () => {
+      events.push('run r1')
+      return 42
+    })
+    expect(out).toBe(42)
+    await expect(
+      runTracked(sup, key, 'r2', async () => {
+        throw new Error('boom')
+      }),
+    ).rejects.toThrow('boom')
+    expect(events).toEqual(['begin C1/1.2 r1', 'run r1', 'end r1', 'begin C1/1.2 r2', 'end r2'])
+  })
+
+  test('runTracked runs fn with no supervisor or no key, and with a supervisor that tracks nothing', async () => {
+    const { runTracked } = require('./supervisor.ts') as typeof import('./supervisor.ts')
+    const none = {
+      trackWork: () => () => {},
+    } as unknown as import('./supervisor.ts').SessionSupervisor
+    expect(await runTracked(null, { channel: 'C', thread: 'T' }, 'a', async () => 1)).toBe(1)
+    expect(await runTracked(none, null, 'b', async () => 2)).toBe(2)
+    expect(await runTracked(none, { channel: 'C', thread: 'T' }, 'c', async () => 3)).toBe(3)
+  })
+
+  test('server.ts runs every tool handler through runTracked keyed by toolSessionKey', () => {
+    // Importing server.ts boots the bridge, so this pins the wiring at the source.
+    const src = readFileSync(join(import.meta.dir, 'server.ts'), 'utf8')
+    const callTool = src.slice(src.indexOf('mcp.setRequestHandler(CallToolRequestSchema'))
+    const body = callTool.slice(0, callTool.indexOf('\n})\n'))
+    expect(body).toMatch(/runTracked\(\s*supervisor,\s*toolSessionKey\(args\)/)
+    expect(body).toMatch(/\(\)\s*=>\s*handler\(args, ctx\)/)
+    expect(body).not.toMatch(/await handler\(args, ctx\)/)
   })
 })

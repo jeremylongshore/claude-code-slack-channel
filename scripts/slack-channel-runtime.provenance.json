@@ -594,7 +594,7 @@
       "sha256": "8ae33a59c7d713986ea4e913d35ed4eda0970863dd151b0e7b15f6198fed0e27"
     },
     "lib.ts": {
-      "sha256": "16c451c551de5560747ecf0537ebb43d3aff2c632a85949a4b0c954e9cc2a72a"
+      "sha256": "ea25152c45ac9899a62f53fa92d13994e4a77769ba40b3b7c7ddeb7302dd1523"
     },
     "manifest.ts": {
       "sha256": "b8201ba7587a938ff20d7b505640ad318615546ca2897772549f732163bc4eaf"
@@ -2148,7 +2148,7 @@
       "sha256": "e8cb470d10c338776f4b668c0bb95f7daddda74337c0710389d772ee6750e899"
     },
     "server.ts": {
-      "sha256": "dcd13281d8f78f9915177d1cb8f549d9b7b33ab982813e40e4e2a065df5a7a09"
+      "sha256": "36a154319aec58ad776312dda5d1f9ec4ca8169ae3c303f4e9e0e9d022495adf"
     },
     "slack-delivery.ts": {
       "sha256": "e291fe6f52d99c6675c6fd94c945ebf5bbce0b09f96f2681e8f8b2329f54c2d5"
@@ -2157,14 +2157,14 @@
       "sha256": "a089cd9fe89fda83354af9911cefb3710463b081ce96d382d384fecbfab8ef49"
     },
     "supervisor.ts": {
-      "sha256": "31737131bc98943aaae82c06f2b5b9060802a788ac4bb6b3961ca4a2985bab7b"
+      "sha256": "4be2c515f027c84c3f5641788bfbf580e31ea9a91e23add1d81fa5c7987e37f0"
     },
     "tsconfig.json": {
       "sha256": "b6e0c50cea213e97d50b8676ec64e824a045193a6fa291c96a2b42bcf9628dca"
     }
   },
   "artifacts": {
-    "scripts/slack-channel-runtime.mjs": "b3b0ec39f19c0ab8f25f32847629b20ea7ab2ce71ecda20391dfa2fbe1ef99e9",
+    "scripts/slack-channel-runtime.mjs": "e84d4e7903c847fb0cd9418dbf0df8a55d274da82d8b30038d5bb09ec979c9a2",
     "scripts/slack-channel-runtime.LICENSES.txt": "e385c62d31d0f9c22db57dc8f0e6e9037ee93477828c02c364a6680248f4411b"
   }
 }
