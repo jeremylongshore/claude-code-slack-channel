@@ -8,7 +8,7 @@
 
 ## Interfaces
 - `createSessionSupervisor()` takes `SupervisorOptions` (state root, log, clock, idle and lease TTLs, journal, concurrency cap) and returns a `SessionSupervisor`.
-- Supervisor methods: activate (load, or create when given an owner; single-flight per key; rejects while quarantined or at the cap), quiesce, deactivate (rejects unless the handle is quiescing), reapIdle, clearQuarantine, recoverOnStartup (returns `RecoveryReport`), pendingDeliveries, drainOutbox (takes a send function, returns `OutboxDrainReport`). Its shutdown method rejects with "not yet implemented".
+- Supervisor methods: activate (load, or create when given an owner; single-flight per key; rejects while quarantined or at the cap), quiesce, deactivate (rejects unless the handle is quiescing), reapIdle, clearQuarantine, recoverOnStartup (returns `RecoveryReport`), pendingDeliveries, drainOutbox (takes a send function, returns `OutboxDrainReport`), trackWork, and shutdown. trackWork registers a tool call on a live, active handle and returns a release function, or `null` without activating anything. shutdown aborts in-flight work, quiesces and deactivates every live handle in parallel, leaves quarantined ones alone, and makes later activate calls reject. `runTracked()` wraps a call in trackWork.
 - `SessionHandle`: read-only snapshot plus update, heartbeat, recordTurnStart, recordTurnEnd, recordTerminalDelivery and recordTerminalDeliveries. `ConcreteHandle` is the private implementation.
 - Lease helpers: `Lease`, `isLeaseStale()`, `heartbeatLease()`, `classifyRecovery()`, `DEFAULT_LEASE_TTL_MS`, `DEFAULT_MAX_DELIVERY_ATTEMPTS`, `DEFAULT_IDLE_MS`. Env parsing: `resolveIdleMs()`, `resolveLeaseTtlMs()`, `resolveMaxConcurrentSessions()`.
 - `lib.ts` persistence: `sessionPath()` validates the components, creates the leaf directory at mode 0o700 and checks realpath containment; `saveSession()` writes a tmp file with flag `wx` and mode 0o600, chmods it and renames it; `loadSession()` realpaths, then parses with `SessionSchema`; `listSessions()` returns `SessionSummary` rows without the body.
@@ -41,12 +41,13 @@ The key's channel, thread and user id come from Slack event payloads. `sessionPa
 - `bun test server.test.ts -t 'ccsc-2kw'`: snippet delivery.
 
 ## Common mistakes
-- Assuming crash recovery or work tracking runs. `recoverOnStartup()`, `recordTurnStart()`, `recordTurnEnd()`, `beginWork()` and `endWork()` have no production caller, so no boot-time recovery sweep runs and `inFlight` stays empty, which leaves quiesce nothing to wait for. Tracked in `ccsc-zaa5` (#345).
+- Assuming crash recovery runs. `recoverOnStartup()`, `recordTurnStart()` and `recordTurnEnd()` have no production caller by design: ADR-002 records that CCSC has no turn loop, and AGP uses them through the vendored kernel.
+- Expecting work tracking on a per-user-session channel. `toolSessionKey()` builds the key from the tool call's channel and thread, with no user, so it matches no per-user handle and the call runs untracked.
 - Retrying after `deliverReplyDurably()` returns `queued`. The poller already owns the obligation, so a retry double-posts.
 - Posting a reply with `chat.postMessage` directly instead of through `createReplyPoster()`. Without the metadata stamp, dedup cannot see the post.
 - Adding a top-level field to `Session` without changing `SessionSchema`. The loader rejects the file and the key is quarantined.
 - Per-user keys hit exactly this at HEAD. The create branch of activate saves `key.userId`, `SessionSchema` rejects it, so the next fresh activation of a per-user session (after a reap or a restart) is quarantined. `listSessions()` also skips per-user subdirectories, so the recovery sweep and pendingDeliveries never see them. Durable delivery activates the shared `(channel, thread)` key.
-- Trusting stale doc comments. `createSessionSupervisor()` says quiesce and deactivate are unimplemented, but only shutdown is. `IdempotentSendDeps` says its adapter lives in `server.ts`, but it is `createDeliverySendDeps()`. `migrateFlatSessions()` says `server.ts` calls it at boot, but nothing does, and recoverOnStartup is not called either.
+- Trusting stale doc comments. `IdempotentSendDeps` says its adapter lives in `server.ts`, but it is `createDeliverySendDeps()`. `migrateFlatSessions()` says `server.ts` calls it at boot, but nothing does.
 - Putting Slack SDK imports in `lib.ts`. Keep them in `slack-delivery.ts`.
 
 ## Recovery

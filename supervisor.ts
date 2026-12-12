@@ -445,6 +445,14 @@ export interface SessionSupervisor {
    *  it directly. */
   reapIdle(): Promise<void>
 
+  /** Register an in-flight tool call against an already-live session so
+   *  quiesce and the idle reaper wait for it (ccsc-zaa5). Returns a release
+   *  function the caller must run when the call settles; calling it twice is
+   *  harmless. Returns `null`, and registers nothing, when `key` has no live
+   *  handle or its handle is not `active`: a tool call never activates a
+   *  session, because activation belongs to inbound delivery. */
+  trackWork(key: SessionKey, requestId: string): (() => void) | null
+
   /** Boot-time crash-recovery sweep (ccsc-o7x.1.2). Reads every persisted
    *  session file; for each carrying an in-flight-turn marker, classifies it
    *  (`classifyRecovery`) and acts:
@@ -636,14 +644,28 @@ export function defaultLog(event: string, fields: Record<string, unknown>): void
  *  Build one of these at server boot per state root. The supervisor is
  *  long-lived; every inbound event flows through the same instance.
  *
- *  This factory currently returns a supervisor whose `activate()` is
- *  fully wired (ccsc-xa3.2) and whose `quiesce()`, `deactivate()`, and
- *  `shutdown()` throw `not yet implemented`. Those land in sibling
- *  beads (ccsc-xa3.3, ccsc-xa3.14). Handle `update()` is also staged
- *  for a later bead and currently rejects — callers of `activate()`
- *  can read state but not yet persist changes. See
- *  000-docs/session-state-machine.md §221-267 for the full target
- *  behaviour. */
+ *  Every method is implemented. `shutdown()` and `trackWork()` landed in
+ *  ccsc-zaa5. The turn-marker primitives (`recordTurnStart`,
+ *  `recordTurnEnd`, `recoverOnStartup`) are deliberately not wired in
+ *  server.ts, per ADR-002: CCSC has no turn loop. See
+ *  000-docs/session-state-machine.md §221-267 for the target behaviour. */
+/** Run `fn` as tracked work on `key`'s live session, releasing it when `fn`
+ *  settles, whether it resolves or throws (ccsc-zaa5). With no supervisor, no
+ *  key, or no live active handle, `fn` simply runs untracked. */
+export async function runTracked<T>(
+  sup: SessionSupervisor | null,
+  key: SessionKey | null,
+  requestId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const release = sup !== null && key !== null ? sup.trackWork(key, requestId) : null
+  try {
+    return await fn()
+  } finally {
+    release?.()
+  }
+}
+
 export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervisor {
   const log = opts.log ?? defaultLog
   const clock = opts.clock ?? Date.now
@@ -687,6 +709,10 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
   // string because `Map<object, ...>` keys by reference and two equal-
   // valued SessionKey literals would not collide.
   const live = new Map<string, ConcreteHandle>()
+
+  // Set by shutdown() (ccsc-zaa5). Once set, activate() rejects and a second
+  // shutdown() joins the first.
+  let shutdownPromise: Promise<void> | null = null
 
   // Quarantined keys: maps keyId → the Error that caused the quarantine.
   // Preserving the original failure reason allows activate() to surface
@@ -800,8 +826,39 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
     return handle
   }
 
+  // Graceful shutdown (ccsc-zaa5). server.ts closes MCP before calling this,
+  // so no in-flight tool call can still deliver a result: abort and release
+  // them rather than wait, then quiesce and deactivate every live handle in
+  // parallel. Quarantined handles stay as they are (only a human clears them),
+  // and a handle another caller is already deactivating is left to finish.
+  // One failing handle never stops the rest.
+  async function shutdownAll(sup: SessionSupervisor): Promise<void> {
+    const handles = [...live.values()]
+    log('session.shutdown', { live: handles.length })
+    for (const handle of handles) handle.abortAllWork()
+    const closing = handles.filter((h) => h.state === 'active' || h.state === 'quiescing')
+    const results = await Promise.allSettled(
+      closing.map(async (h) => {
+        await sup.quiesce(h.key)
+        await sup.deactivate(h.key)
+      }),
+    )
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') return
+      const key = closing[i]?.key
+      log('session.shutdown_error', {
+        channel: key?.channel,
+        thread: key?.thread,
+        error: errorMessage(r.reason),
+      })
+    })
+  }
+
   return {
     activate(key: SessionKey, initialOwnerId?: string): Promise<SessionHandle> {
+      if (shutdownPromise !== null) {
+        return Promise.reject(new Error('SessionSupervisor.activate: supervisor is shut down'))
+      }
       const id = keyId(key)
 
       // Quarantined keys are a sticky terminal state per session-state-
@@ -949,6 +1006,9 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
       }
 
       handle.markDeactivating()
+      // Let writes queued while the handle was active land before the final
+      // persist, so the two saves never race (ccsc-zaa5).
+      await handle.drained()
 
       // Defensive final persist. `saveSession` is atomic (tmp + rename
       // under `wx`). In the current supervisor shape `session` never
@@ -1003,10 +1063,15 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
     },
 
     shutdown(): Promise<void> {
-      // Under ccsc-xa3.14 (deactivate + reaper sub-epic).
-      return Promise.reject(
-        new Error('SessionSupervisor.shutdown: not yet implemented (ccsc-xa3.14)'),
-      )
+      if (shutdownPromise === null) shutdownPromise = shutdownAll(this)
+      return shutdownPromise
+    },
+
+    trackWork(key: SessionKey, requestId: string): (() => void) | null {
+      const handle = live.get(keyId(key))
+      if (handle === undefined || handle.state !== 'active') return null
+      handle.beginWork(requestId)
+      return () => handle.endWork(requestId)
     },
 
     async reapIdle(): Promise<void> {
@@ -1387,10 +1452,10 @@ class ConcreteHandle implements SessionHandle {
   private _state: SessionState = 'activating'
 
   /** Per-request AbortControllers for tool calls dispatched against
-   *  this session. Populated by `beginWork()` (called from server.ts's
-   *  tool-call path in ccsc-xa3.15); cleared by `endWork()` when the
-   *  call settles. Quiesce waits for this map to drain; shutdown will
-   *  abort every entry before deactivating (ccsc-xa3.14). */
+   *  this session. Populated by `beginWork()` (reached from server.ts's
+   *  tool-call path through `SessionSupervisor.trackWork()`); cleared by
+   *  `endWork()` when the call settles. Quiesce waits for this map to
+   *  drain; shutdown aborts every entry first (ccsc-zaa5). */
   readonly inFlight: Map<string, AbortController> = new Map()
 
   /** Resolved path this session's file lives at. Kept on the handle so
@@ -1593,6 +1658,21 @@ class ConcreteHandle implements SessionHandle {
     this._state = 'deactivating'
   }
 
+  /** Resolves once every write queued so far has settled. Links in the write
+   *  queue catch their own errors, so this never rejects. */
+  drained(): Promise<void> {
+    return this.writeQueue
+  }
+
+  /** Abort and release every in-flight tool call (shutdown only, ccsc-zaa5).
+   *  Releasing through `endWork` resolves a pending quiesce drain. */
+  abortAllWork(): void {
+    for (const [requestId, ctrl] of [...this.inFlight]) {
+      ctrl.abort()
+      this.endWork(requestId)
+    }
+  }
+
   /** Transition to `quarantined`. Terminal from the supervisor's
    *  perspective — only a human clears it. Called on save-path
    *  failures that leave the on-disk state uncertain. */
@@ -1679,9 +1759,8 @@ class ConcreteHandle implements SessionHandle {
    *  xa3.14) the supervisor will call `.abort()` on every entry still
    *  in the map.
    *
-   *  Not used in this bead — xa3.15 wires it into the tool-call path.
-   *  Published here so `beginQuiesce()` has a real drain contract to
-   *  honour and tests can exercise the drain path. */
+   *  Production reaches it through `SessionSupervisor.trackWork()`, which
+   *  server.ts calls around every tool call on a live session (ccsc-zaa5). */
   beginWork(requestId: string): AbortController {
     if (this.inFlight.has(requestId)) {
       throw new Error(`beginWork: requestId already in flight: '${requestId}'`)

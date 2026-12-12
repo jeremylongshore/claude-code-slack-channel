@@ -1698,6 +1698,20 @@ export function assertNoSecretValues(payload: string, secretValues: ReadonlySet<
  * (top-level channel post) collapses to the empty string slot — it
  * is its OWN delivery slot, distinct from any threaded reply.
  */
+/** The session a tool call acts on, read from its arguments (ccsc-zaa5): the
+ *  channel from `chat_id` (or `channel`, as `fetch_messages` names it) and the
+ *  thread from `thread_ts`. Returns `null` when either is missing or empty, so a
+ *  call that names no thread is never attributed to a session. The key has no
+ *  `user`, so on a channel with per-user sessions it matches no live handle and
+ *  the call goes untracked. */
+export function toolSessionKey(args: Record<string, unknown>): SessionKey | null {
+  const channel = typeof args.chat_id === 'string' ? args.chat_id : args.channel
+  const thread = args.thread_ts
+  if (typeof channel !== 'string' || channel === '') return null
+  if (typeof thread !== 'string' || thread === '') return null
+  return { channel, thread }
+}
+
 export function deliveredThreadKey(channel: string, threadTs: string | undefined): string {
   return `${channel}\0${threadTs ?? ''}`
 }

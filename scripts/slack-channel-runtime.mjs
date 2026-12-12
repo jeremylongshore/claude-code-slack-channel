@@ -64192,6 +64192,13 @@ function assertNoSecretValues(payload, secretValues2) {
     }
   }
 }
+function toolSessionKey(args) {
+  const channel = typeof args.chat_id === "string" ? args.chat_id : args.channel;
+  const thread = args.thread_ts;
+  if (typeof channel !== "string" || channel === "") return null;
+  if (typeof thread !== "string" || thread === "") return null;
+  return { channel, thread };
+}
 function deliveredThreadKey(channel, threadTs) {
   return `${channel}\0${threadTs ?? ""}`;
 }
@@ -65951,6 +65958,14 @@ function defaultLog(event, fields) {
   process.stderr.write(`${line}
 `);
 }
+async function runTracked(sup, key, requestId, fn) {
+  const release = sup !== null && key !== null ? sup.trackWork(key, requestId) : null;
+  try {
+    return await fn();
+  } finally {
+    release?.();
+  }
+}
 function createSessionSupervisor(opts) {
   const log = opts.log ?? defaultLog;
   const clock = opts.clock ?? Date.now;
@@ -65975,6 +65990,7 @@ function createSessionSupervisor(opts) {
     }
   }
   const live = /* @__PURE__ */ new Map();
+  let shutdownPromise = null;
   const quarantined = /* @__PURE__ */ new Map();
   const activating = /* @__PURE__ */ new Map();
   function keyId(k) {
@@ -66042,8 +66058,32 @@ function createSessionSupervisor(opts) {
     });
     return handle;
   }
+  async function shutdownAll(sup) {
+    const handles = [...live.values()];
+    log("session.shutdown", { live: handles.length });
+    for (const handle of handles) handle.abortAllWork();
+    const closing = handles.filter((h) => h.state === "active" || h.state === "quiescing");
+    const results = await Promise.allSettled(
+      closing.map(async (h) => {
+        await sup.quiesce(h.key);
+        await sup.deactivate(h.key);
+      })
+    );
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") return;
+      const key = closing[i]?.key;
+      log("session.shutdown_error", {
+        channel: key?.channel,
+        thread: key?.thread,
+        error: errorMessage2(r.reason)
+      });
+    });
+  }
   return {
     activate(key, initialOwnerId) {
+      if (shutdownPromise !== null) {
+        return Promise.reject(new Error("SessionSupervisor.activate: supervisor is shut down"));
+      }
       const id = keyId(key);
       const priorErr = quarantined.get(id);
       if (priorErr !== void 0) {
@@ -66128,6 +66168,7 @@ function createSessionSupervisor(opts) {
         );
       }
       handle.markDeactivating();
+      await handle.drained();
       try {
         await saveSession(handle.path, handle.session);
       } catch (err) {
@@ -66158,9 +66199,14 @@ function createSessionSupervisor(opts) {
       quarantined.delete(id);
     },
     shutdown() {
-      return Promise.reject(
-        new Error("SessionSupervisor.shutdown: not yet implemented (ccsc-xa3.14)")
-      );
+      if (shutdownPromise === null) shutdownPromise = shutdownAll(this);
+      return shutdownPromise;
+    },
+    trackWork(key, requestId) {
+      const handle = live.get(keyId(key));
+      if (handle === void 0 || handle.state !== "active") return null;
+      handle.beginWork(requestId);
+      return () => handle.endWork(requestId);
     },
     async reapIdle() {
       const now = clock();
@@ -66436,10 +66482,10 @@ var ConcreteHandle = class {
   // false 'active'.
   _state = "activating";
   /** Per-request AbortControllers for tool calls dispatched against
-   *  this session. Populated by `beginWork()` (called from server.ts's
-   *  tool-call path in ccsc-xa3.15); cleared by `endWork()` when the
-   *  call settles. Quiesce waits for this map to drain; shutdown will
-   *  abort every entry before deactivating (ccsc-xa3.14). */
+   *  this session. Populated by `beginWork()` (reached from server.ts's
+   *  tool-call path through `SessionSupervisor.trackWork()`); cleared by
+   *  `endWork()` when the call settles. Quiesce waits for this map to
+   *  drain; shutdown aborts every entry first (ccsc-zaa5). */
   inFlight = /* @__PURE__ */ new Map();
   /** Resolved path this session's file lives at. Kept on the handle so
    *  later beads' `update()` and deactivate paths do not re-run
@@ -66585,6 +66631,19 @@ var ConcreteHandle = class {
   markDeactivating() {
     this._state = "deactivating";
   }
+  /** Resolves once every write queued so far has settled. Links in the write
+   *  queue catch their own errors, so this never rejects. */
+  drained() {
+    return this.writeQueue;
+  }
+  /** Abort and release every in-flight tool call (shutdown only, ccsc-zaa5).
+   *  Releasing through `endWork` resolves a pending quiesce drain. */
+  abortAllWork() {
+    for (const [requestId, ctrl] of [...this.inFlight]) {
+      ctrl.abort();
+      this.endWork(requestId);
+    }
+  }
   /** Transition to `quarantined`. Terminal from the supervisor's
    *  perspective — only a human clears it. Called on save-path
    *  failures that leave the on-disk state uncertain. */
@@ -66649,9 +66708,8 @@ var ConcreteHandle = class {
    *  xa3.14) the supervisor will call `.abort()` on every entry still
    *  in the map.
    *
-   *  Not used in this bead — xa3.15 wires it into the tool-call path.
-   *  Published here so `beginQuiesce()` has a real drain contract to
-   *  honour and tests can exercise the drain path. */
+   *  Production reaches it through `SessionSupervisor.trackWork()`, which
+   *  server.ts calls around every tool call on a live session (ccsc-zaa5). */
   beginWork(requestId) {
     if (this.inFlight.has(requestId)) {
       throw new Error(`beginWork: requestId already in flight: '${requestId}'`);
@@ -68289,6 +68347,7 @@ function scrubToolResult(result, toolName) {
   });
   return { ...result, content };
 }
+var toolCallSeq = 0;
 mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name } = request.params;
   let args = request.params.arguments || {};
@@ -68329,7 +68388,13 @@ mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
       INBOX_DIR,
       DEFAULT_CHUNK_LIMIT
     };
-    return scrubToolResult(await handler(args, ctx), name);
+    const result = await runTracked(
+      supervisor,
+      toolSessionKey(args),
+      `tool-${++toolCallSeq}`,
+      () => handler(args, ctx)
+    );
+    return scrubToolResult(result, name);
   }
   return {
     content: [{ type: "text", text: `Unknown tool: ${name}` }],
