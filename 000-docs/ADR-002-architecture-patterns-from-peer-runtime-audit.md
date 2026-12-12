@@ -452,6 +452,14 @@ case and one documented narrow double-upload window. With this, the crash-safety
 epic's rich paths are complete: single (`.3`), chunked (`.4`), streaming (`.6`),
 and file (`.5`).
 
+## Addendum (2026-12-12): the turn-marker primitives have no consumer (ccsc-w25l)
+
+The ccsc-o7x.3 addendum above kept `recordTurnStart`, `recordTurnEnd` and `recoverOnStartup` because "AGP, which *does* own a turn loop, can use them via the vendored kernel". That reason is wrong. AGP's upstream record says it reimplemented selected primitives instead of vendoring CCSC, and its list does not include the session supervisor. Greptile flagged this on PR #348.
+
+**Status now.** The three primitives are tested library code with no consumer in this repo or elsewhere, and server.ts does not call them, because CCSC still has no turn loop. Keeping them costs a little maintenance and nothing at runtime. Removing them would also remove the crash-recovery design they encode. That choice is open and is not made here.
+
+The rest of the supervisor lifecycle the same audit touched is wired since #348 (`ccsc-zaa5`): `shutdown()` is implemented, and tool calls register as in-flight work through `trackWork()`.
+
 ## References
 
 - The `ccsc-*` peer-audit hardening backlog (Epics 1–5), filed alongside this ADR;
