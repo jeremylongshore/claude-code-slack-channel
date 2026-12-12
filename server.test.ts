@@ -5998,19 +5998,59 @@ describe('createSessionSupervisor.activate', () => {
     expect(good.state).toBe('deactivating')
   })
 
-  test('trackWork registers work only on a live, active handle and never activates', async () => {
+  test('trackWork never activates a session and attaches work to an active handle', async () => {
     const sup = makeSupervisor()
-    expect(sup.trackWork(key, 'req-0')).toBeNull()
+    const early = sup.trackWork(key, 'req-0')
     expect(existsSync(join(tmpRoot, 'sessions'))).toBe(false)
+    early()
     const handle = await sup.activate(key, 'U_A')
+    expect(inFlightOf(handle).size).toBe(0) // released before activation: nothing carried over
     const release = sup.trackWork(key, 'req-1')
     expect(inFlightOf(handle).has('req-1')).toBe(true)
-    release?.()
-    release?.()
+    release()
+    release()
     expect(inFlightOf(handle).size).toBe(0)
+  })
+
+  test('a handle activated while a call is running inherits the call (reloaded session)', async () => {
+    const sup = makeSupervisor()
+    // Greptile on #348: a durable reply to a reaped session activates inside
+    // the handler, after runTracked registered the call.
+    const release = sup.trackWork(key, 'req-1')
+    const handle = await sup.activate(key, 'U_A')
+    expect(inFlightOf(handle).has('req-1')).toBe(true)
+    let drained = false
+    const q = sup.quiesce(key).then(() => {
+      drained = true
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(drained).toBe(false)
+    release()
+    await q
+    expect(drained).toBe(true)
+  })
+
+  test('work registered while a handle quiesces is not added to it but carries to the next activation', async () => {
+    const sup = makeSupervisor()
+    await sup.activate(key, 'U_A')
     const draining = sup.quiesce(key)
-    expect(sup.trackWork(key, 'req-2')).toBeNull()
+    const release = sup.trackWork(key, 'req-2')
     await draining
+    await sup.deactivate(key)
+    const again = await sup.activate(key)
+    expect(inFlightOf(again).has('req-2')).toBe(true)
+    release()
+    expect(inFlightOf(again).size).toBe(0)
+  })
+
+  test('shutdown closes a handle whose activation was still in progress', async () => {
+    const sup = makeSupervisor()
+    // Greptile on #348: an activation awaiting its file I/O must not escape.
+    const pending = sup.activate(key, 'U_A')
+    const done = sup.shutdown()
+    const handle = await pending
+    await done
+    expect(handle.state).toBe('deactivating')
   })
 
   test('quiesce waits for work registered through trackWork', async () => {
@@ -6047,23 +6087,21 @@ describe('createSessionSupervisor.activate', () => {
     expect(handle.state).toBe('deactivating')
   })
 
-  test('deactivate settles a queued update before its final save', async () => {
+  test('deactivate waits for an update already saving, and the saved value survives', async () => {
     const sup = makeSupervisor()
     const handle = await sup.activate(key, 'U_A')
+    // Let the update take the write mutex and start its save before teardown
+    // begins, so its save and deactivate's final save would otherwise race.
     const updated = handle.update((s) => ({ ...s, ownerId: 'U_LATE' }))
-    let settled = false
-    const watch = updated.then(
-      () => {
-        settled = true
-      },
-      () => {
-        settled = true
-      },
-    )
+    await Promise.resolve()
+    await Promise.resolve()
     await sup.quiesce(key)
     await sup.deactivate(key)
-    expect(settled).toBe(true)
-    await watch
+    await updated
+    const { loadSession: load } = require('./lib.ts') as typeof import('./lib.ts')
+    const { sessionPath } = require('./lib.ts') as typeof import('./lib.ts')
+    const onDisk = await load(tmpRoot, sessionPath(tmpRoot, key))
+    expect(onDisk.ownerId).toBe('U_LATE')
   })
 
   test('handle.update on an active handle resolves (ccsc-9d9 implemented)', async () => {
@@ -14452,7 +14490,7 @@ describe('Supervisor wiring (ccsc-jqs)', () => {
       deactivate: async () => {},
       clearQuarantine: () => {},
       reapIdle: async () => {},
-      trackWork: () => null,
+      trackWork: () => () => {},
       recoverOnStartup: async () => ({ scanned: 0, requeued: [], orphaned: [] }),
       pendingDeliveries: async () => [],
       drainOutbox: async () => ({ scanned: 0, delivered: [], deadLettered: [], skipped: [] }),
@@ -20970,9 +21008,11 @@ describe('ccsc-zaa5 — tool calls are tracked as session work', () => {
     expect(events).toEqual(['begin C1/1.2 r1', 'run r1', 'end r1', 'begin C1/1.2 r2', 'end r2'])
   })
 
-  test('runTracked runs fn untracked with no supervisor, no key, or no live session', async () => {
+  test('runTracked runs fn with no supervisor or no key, and with a supervisor that tracks nothing', async () => {
     const { runTracked } = require('./supervisor.ts') as typeof import('./supervisor.ts')
-    const none = { trackWork: () => null } as unknown as import('./supervisor.ts').SessionSupervisor
+    const none = {
+      trackWork: () => () => {},
+    } as unknown as import('./supervisor.ts').SessionSupervisor
     expect(await runTracked(null, { channel: 'C', thread: 'T' }, 'a', async () => 1)).toBe(1)
     expect(await runTracked(none, null, 'b', async () => 2)).toBe(2)
     expect(await runTracked(none, { channel: 'C', thread: 'T' }, 'c', async () => 3)).toBe(3)

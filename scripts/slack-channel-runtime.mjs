@@ -65991,6 +65991,7 @@ function createSessionSupervisor(opts) {
   }
   const live = /* @__PURE__ */ new Map();
   let shutdownPromise = null;
+  const workByKey = /* @__PURE__ */ new Map();
   const quarantined = /* @__PURE__ */ new Map();
   const activating = /* @__PURE__ */ new Map();
   function keyId(k) {
@@ -66044,6 +66045,7 @@ function createSessionSupervisor(opts) {
     };
     handle.markActive();
     handle.acquireLease(ownerId, mintLeaseToken());
+    for (const requestId of workByKey.get(id) ?? []) handle.beginWork(requestId);
     live.set(id, handle);
     log("session.activate", {
       channel: key.channel,
@@ -66059,6 +66061,7 @@ function createSessionSupervisor(opts) {
     return handle;
   }
   async function shutdownAll(sup) {
+    await Promise.allSettled([...activating.values()]);
     const handles = [...live.values()];
     log("session.shutdown", { live: handles.length });
     for (const handle of handles) handle.abortAllWork();
@@ -66203,10 +66206,17 @@ function createSessionSupervisor(opts) {
       return shutdownPromise;
     },
     trackWork(key, requestId) {
-      const handle = live.get(keyId(key));
-      if (handle === void 0 || handle.state !== "active") return null;
-      handle.beginWork(requestId);
-      return () => handle.endWork(requestId);
+      const id = keyId(key);
+      const ids = workByKey.get(id) ?? /* @__PURE__ */ new Set();
+      ids.add(requestId);
+      workByKey.set(id, ids);
+      const handle = live.get(id);
+      if (handle?.state === "active") handle.beginWork(requestId);
+      return () => {
+        ids.delete(requestId);
+        if (ids.size === 0 && workByKey.get(id) === ids) workByKey.delete(id);
+        live.get(id)?.endWork(requestId);
+      };
     },
     async reapIdle() {
       const now = clock();

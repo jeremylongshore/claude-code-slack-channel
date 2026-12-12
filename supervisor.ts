@@ -445,13 +445,14 @@ export interface SessionSupervisor {
    *  it directly. */
   reapIdle(): Promise<void>
 
-  /** Register an in-flight tool call against an already-live session so
-   *  quiesce and the idle reaper wait for it (ccsc-zaa5). Returns a release
-   *  function the caller must run when the call settles; calling it twice is
-   *  harmless. Returns `null`, and registers nothing, when `key` has no live
-   *  handle or its handle is not `active`: a tool call never activates a
-   *  session, because activation belongs to inbound delivery. */
-  trackWork(key: SessionKey, requestId: string): (() => void) | null
+  /** Register an in-flight tool call against `key` so quiesce and the idle
+   *  reaper wait for it (ccsc-zaa5). Registration follows the key, not one
+   *  handle: an `active` live handle takes the work at once, and a handle that
+   *  activates for the key while the call is still running (a durable reply
+   *  reloading a reaped session, say) takes it on activation. This never
+   *  activates a session itself. Returns a release function the caller must
+   *  run when the call settles; calling it twice is harmless. */
+  trackWork(key: SessionKey, requestId: string): () => void
 
   /** Boot-time crash-recovery sweep (ccsc-o7x.1.2). Reads every persisted
    *  session file; for each carrying an in-flight-turn marker, classifies it
@@ -649,9 +650,9 @@ export function defaultLog(event: string, fields: Record<string, unknown>): void
  *  `recordTurnEnd`, `recoverOnStartup`) are deliberately not wired in
  *  server.ts, per ADR-002: CCSC has no turn loop. See
  *  000-docs/session-state-machine.md §221-267 for the target behaviour. */
-/** Run `fn` as tracked work on `key`'s live session, releasing it when `fn`
- *  settles, whether it resolves or throws (ccsc-zaa5). With no supervisor, no
- *  key, or no live active handle, `fn` simply runs untracked. */
+/** Run `fn` as tracked work on `key`'s session, releasing it when `fn`
+ *  settles, whether it resolves or throws (ccsc-zaa5). With no supervisor or no
+ *  key, `fn` simply runs untracked. */
 export async function runTracked<T>(
   sup: SessionSupervisor | null,
   key: SessionKey | null,
@@ -713,6 +714,10 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
   // Set by shutdown() (ccsc-zaa5). Once set, activate() rejects and a second
   // shutdown() joins the first.
   let shutdownPromise: Promise<void> | null = null
+
+  // Tool calls in flight per key (ccsc-zaa5), so a handle activated while a
+  // call runs inherits it. Entries leave only through the release function.
+  const workByKey = new Map<string, Set<string>>()
 
   // Quarantined keys: maps keyId → the Error that caused the quarantine.
   // Preserving the original failure reason allows activate() to surface
@@ -809,6 +814,7 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
     // Every active handle holds a lease; a future re-activation by a new owner
     // mints a higher token, fencing the prior owner's late writes.
     handle.acquireLease(ownerId, mintLeaseToken())
+    for (const requestId of workByKey.get(id) ?? []) handle.beginWork(requestId)
     live.set(id, handle)
 
     log('session.activate', {
@@ -833,6 +839,10 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
   // and a handle another caller is already deactivating is left to finish.
   // One failing handle never stops the rest.
   async function shutdownAll(sup: SessionSupervisor): Promise<void> {
+    // activate() already rejects (shutdownPromise is set), but an activation
+    // that started earlier may still be reading or writing its file. Let it
+    // finish so its handle is closed with the rest instead of escaping.
+    await Promise.allSettled([...activating.values()])
     const handles = [...live.values()]
     log('session.shutdown', { live: handles.length })
     for (const handle of handles) handle.abortAllWork()
@@ -1067,11 +1077,18 @@ export function createSessionSupervisor(opts: SupervisorOptions): SessionSupervi
       return shutdownPromise
     },
 
-    trackWork(key: SessionKey, requestId: string): (() => void) | null {
-      const handle = live.get(keyId(key))
-      if (handle === undefined || handle.state !== 'active') return null
-      handle.beginWork(requestId)
-      return () => handle.endWork(requestId)
+    trackWork(key: SessionKey, requestId: string): () => void {
+      const id = keyId(key)
+      const ids = workByKey.get(id) ?? new Set<string>()
+      ids.add(requestId)
+      workByKey.set(id, ids)
+      const handle = live.get(id)
+      if (handle?.state === 'active') handle.beginWork(requestId)
+      return () => {
+        ids.delete(requestId)
+        if (ids.size === 0 && workByKey.get(id) === ids) workByKey.delete(id)
+        live.get(id)?.endWork(requestId)
+      }
     },
 
     async reapIdle(): Promise<void> {
