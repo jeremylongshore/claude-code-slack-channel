@@ -11,6 +11,7 @@ filenames remain stable.
 - [003 — Microsoft Teams adapter: decision not to build](003-AT-DECR-microsoft-teams-adapter-no-go-2026-12-07.md)
 - [004 — Release review: v0.13.0](004-AA-REPT-claude-code-slack-channel-release-v0.13.0.md)
 - [005 — Agent context layer](005-AT-ARCH-agent-context-layer.md)
+- [006 — After-action report: running the bridge under Codex, Grok, Gemini CLI and MiniMax](006-AA-REPT-other-agent-runtimes-probe-2026-12-13.md)
 
 ## Existing reference and release records
 
@@ -42,5 +43,5 @@ filenames remain stable.
 ## Filing codes
 
 New numbered filenames follow `NNN-CC-ABCD-short-description.md`.
-`RA` means Reports and Analysis; `RL` means Research and Learning; `AT` means
+`AA` means After Action; `RA` means Reports and Analysis; `RL` means Research and Learning; `AT` means
 Architecture and Technical; `REPT` means report; `DECR` means decision record. Sequence numbers are allocated across the entire `000-docs/` tree.

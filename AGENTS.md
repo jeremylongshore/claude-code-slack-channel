@@ -28,6 +28,27 @@ Do NOT make a new user read `CLAUDE.md` or the design docs in `000-docs/` first 
 those are maintainer reference, not onboarding. Point them at `README.md` for
 the human-readable quick start, and use the install skill for hand-holding.
 
+## If you are not Claude Code (Codex, Grok, Gemini CLI, MiniMax)
+
+The bridge is a standard MCP server over stdio, and it works under other agents.
+Read the README section "Other agents: Codex, Grok, Gemini CLI and MiniMax"
+before helping a user. In short:
+
+- The `/slack-channel:*` skills only run in Claude Code. Write
+  `~/.claude/channels/slack/.env` (two tokens, mode `0600`) and `access.json`
+  by hand, as that README section shows. Every opted-in channel needs both
+  `requireMention` and `allowFrom`; the parser does not fill in missing fields.
+- Register `node <clone>/scripts/slack-channel-runtime.mjs` as an MCP server
+  with your own agent's command (`codex mcp add`, `grok mcp add`,
+  `gemini mcp add`, or `claude mcp add` on MiniMax's endpoint).
+- You get the eight tools and the bridge's guards (outbound gate, file guard,
+  secret guard, and the audit journal once `SLACK_AUDIT_LOG` is set). You do not get Slack messages pushed into your
+  session, or Slack approvals for your tool calls; those use Claude Code's
+  Channels extension. Read the channel with `fetch_messages`.
+- Tested on 2026-12-13 with Codex CLI, Grok CLI and Claude Code on MiniMax-M3
+  (tools and gate), and Gemini CLI (connection only). No live Slack round trip
+  yet. Record: `000-docs/006-AA-REPT-other-agent-runtimes-probe-2026-12-13.md`.
+
 ## Critical setup gotchas (the silent killers)
 
 These are the three failure modes that look like "the bot just doesn't work"
@@ -255,21 +276,24 @@ back.
   See `.dependency-cruiser.js` for the import-graph invariants. Changes
   to any of these need an ADR.
 
-## Active rollout state (as of last commit)
+## Open work
 
-- **Issue #270 / PR #287 (CraigVG, Block Kit replies + button relay):**
-  **SHIPPED** 2026-08-04 (merge `f7e253a`). Path A landed with Craig
-  authorship; Path B cancelled. Conditions 1–4 + design calls verified.
-  Epic `ccsc-n7j` and children settled on merge. Residuals R8–R10
-  accepted in THREAT-MODEL.md — do not re-open the shape without an ADR.
-- **Issue #11 (dedup cache tracking):** stays open by design — no
-  evidence-driven action required. Don't close it as "stale."
-- **Issue #247 / `ccsc-ogq` epic (cost-cap + Slack Canvas):** queued,
-  P3. `ccsc-ogq.1` (Canvas, additive, fail-soft) is the recommended
-  starting child if you have spare cycles — no kernel change.
-- **Issue #243 / `ccsc-3lh5y` epic (Teams spike):** decision already
-  recorded in the issue body — "do not commit to a Teams product now."
-  Close `ccsc-3lh5y` after `ccsc-py5kv` writes the decision record.
+Live task state is in beads (`bd ready`, `bd list --status open`), not in this
+file. The larger open efforts:
+
+- **Channel isolation** (#352, epic `ccsc-sece`): owner-only state modes,
+  design docs and ADR-006, an opt-in strict single-channel mode, and failing
+  closed when a permission prompt cannot be tied to one channel. Read
+  `000-docs/channel-isolation.md` once it lands before touching the gate or
+  the permission relay.
+- **Other agent runtimes** (epic `ccsc-im0v`): live Slack round trips under
+  Codex, Grok, Gemini CLI and MiniMax.
+- **Slack Canvas output** (#247, `ccsc-ogq.1`): additive and fail-soft, no
+  kernel change.
+
+Settled, do not reopen without an ADR: the Block Kit replies and button relay
+shape (#270, residuals R8 to R10 in `THREAT-MODEL.md`), and the Microsoft Teams
+no-go (`000-docs/003`).
 
 ## See also
 
