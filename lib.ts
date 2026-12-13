@@ -9,7 +9,16 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { chmod, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
@@ -1976,6 +1985,35 @@ export function chunkText(text: string, limit: number, mode: 'length' | 'newline
 
 export function sanitizeFilename(name: string): string {
   return name.replace(/[[\]\n\r;]/g, '_').replace(/\.\./g, '_')
+}
+
+// ---------------------------------------------------------------------------
+// Private state files (ccsc-sece.1)
+// ---------------------------------------------------------------------------
+
+/** Mode for every directory under the state directory: owner only. */
+export const PRIVATE_DIR_MODE = 0o700
+/** Mode for every file written under the state directory: owner read/write. */
+export const PRIVATE_FILE_MODE = 0o600
+
+/** Create `dir` and any missing parents as owner-only directories, and
+ *  tighten `dir` itself to `0o700` when it already exists with wider bits.
+ *
+ *  `mkdirSync`'s `mode` only applies to directories it creates, and a state
+ *  directory left from an older release was created with the default mode
+ *  (usually `0o755`), so the explicit `chmodSync` is what fixes existing
+ *  installs. Pre-existing parents are left alone: they are the operator's. */
+export function ensurePrivateDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE })
+  chmodSync(dir, PRIVATE_DIR_MODE)
+}
+
+/** Write `data` to `path` readable only by its owner. The `mode` option only
+ *  applies when the file is created, so an overwrite of a file left with wider
+ *  bits is followed by an explicit `chmodSync`. */
+export function writePrivateFile(path: string, data: Uint8Array | string): void {
+  writeFileSync(path, data, { mode: PRIVATE_FILE_MODE })
+  chmodSync(path, PRIVATE_FILE_MODE)
 }
 
 /**

@@ -1,14 +1,6 @@
 #!/usr/bin/env bun
 import { randomUUID } from 'node:crypto'
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 /**
@@ -47,6 +39,7 @@ import {
   detectNewAllowFrom,
   EVENT_DEDUP_TTL_MS,
   enforceAuditReceiptCap,
+  ensurePrivateDir,
   escMrkdwn,
   extractSlackErrorCode,
   FetchMessagesInput,
@@ -84,6 +77,7 @@ import {
   stripBotMention,
   toolSessionKey,
   validateSendableRoots,
+  writePrivateFile,
 } from './lib.ts'
 import {
   assertPublishSizeAndSerialize,
@@ -141,7 +135,7 @@ import { type StreamReplyResult, streamReply } from './stream-reply.ts'
 // an operator is most likely to verify a copied-off journal file.
 //
 // Runs at module load via top-level await, not inside main(), because
-// the module-level code below (SENDABLE_ROOTS validation, mkdirSync for
+// the module-level code below (SENDABLE_ROOTS validation, ensurePrivateDir for
 // STATE_DIR/INBOX_DIR, loadEnv) executes before main() is called and
 // would abort a pure verify invocation. The await also keeps the
 // process alive until verifyJournal resolves, so process.exit fires
@@ -226,8 +220,11 @@ try {
 // Bootstrap — tokens & state directory
 // ---------------------------------------------------------------------------
 
-mkdirSync(STATE_DIR, { recursive: true })
-mkdirSync(INBOX_DIR, { recursive: true })
+// Owner-only (ccsc-sece.1): attachments and session state must not be
+// readable by other OS users, and an install from an older release that
+// created these with the default mode gets tightened on the next boot.
+ensurePrivateDir(STATE_DIR)
+ensurePrivateDir(INBOX_DIR)
 
 function loadEnv(): {
   botToken: string
@@ -2020,7 +2017,7 @@ async function executeDownloadAttachment(
     if (!resp.ok) continue
 
     const buffer = Buffer.from(await resp.arrayBuffer())
-    writeFileSync(outPath, buffer)
+    writePrivateFile(outPath, buffer)
     paths.push(outPath)
   }
 
@@ -4162,7 +4159,7 @@ async function main(): Promise<void> {
   }
 
   // Boot the session supervisor. Must happen after the state dir is confirmed
-  // ready (mkdirSync above) and before Socket Mode connects so the first
+  // ready (ensurePrivateDir above) and before Socket Mode connects so the first
   // inbound deliver event finds the supervisor live. The idle threshold comes
   // from SLACK_SESSION_IDLE_MS (resolveIdleMs falls back to 4 h when unset).
   // See 000-docs/session-state-machine.md and ARCHITECTURE.md for the
