@@ -35,7 +35,7 @@ Lib functions are pure and take their state as parameters. Several `server.ts` f
 
 ## Security boundary
 
-Tool arguments come from Claude, so they are untrusted: `chat_id`, `thread_ts`, `files`, `text`, `blocks`, and `caller_user_id` for publish_manifest. Zod schemas (`ReplyInput`, `PublishManifestInput`, …) reject malformed calls first. Note that `assertPublishAllowed()` checks the `caller_user_id` that Claude supplies; it limits whose id can be named, it does not prove who asked. `executeReact()`, `executeEditMessage()`, fetch_messages, download_attachment and read_peer_manifests also call the outbound gate; edit_message runs the secret guard as well. Attachment downloads attach the bot token only to URLs that pass `isSlackFileUrl()`.
+Tool arguments come from Claude, so they are untrusted: `chat_id`, `thread_ts`, `files`, `text`, `blocks`, and `caller_user_id` for publish_manifest. Zod schemas (`ReplyInput`, `PublishManifestInput`, …) reject malformed calls first. Note that `assertPublishAllowed()` checks the `caller_user_id` that Claude supplies; it limits whose id can be named, it does not prove who asked. `executeReact()`, `executeEditMessage()`, fetch_messages, download_attachment and read_peer_manifests also call the outbound gate; edit_message runs the secret guard as well. Attachment downloads attach the bot token only to URLs that pass `isSlackFileUrl()`. Downloaded files are written with `writePrivateFile()` (lib), mode 0o600 even when overwriting an older file.
 
 ## Effects
 
