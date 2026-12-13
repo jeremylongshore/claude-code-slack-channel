@@ -175,6 +175,89 @@ The five silent-failure modes that cover ~95% of fresh-install issues:
 
 Full troubleshooting matrix (10 failure modes): [`skills/install/references/troubleshooting.md`](skills/install/references/troubleshooting.md).
 
+## Other agents: Codex, Grok, Gemini CLI and MiniMax
+
+The bridge is a standard MCP server over stdio, so any agent that loads MCP servers can use it. Claude Code gets the full experience. Other agents get the tools and the guards, but not live delivery.
+
+| | Claude Code | Codex CLI, Grok CLI, Gemini CLI |
+|---|---|---|
+| Tools (`reply`, `fetch_messages`, `react`, `edit_message`, `download_attachment`, `list_sessions`, `read_peer_manifests`, `publish_manifest`) | Yes | Yes |
+| Outbound gate, file-exfiltration guard, secret-value guard, audit journal | Yes | Yes. They run inside the bridge, whatever agent calls it |
+| Slack messages pushed into the session as they arrive | Yes | No. That push is Claude Code's Channels extension. The agent reads with `fetch_messages` instead |
+| Tool calls approved from Slack and checked by the policy engine | Yes | No. The agent's own approval settings apply to its tool calls |
+
+MiniMax models run through Claude Code itself, using MiniMax's Anthropic-compatible endpoint (setup below). The tools and guards work there too. Whether Claude Code's Channels push works on that endpoint is untested: Anthropic documents Channels as needing a `claude.ai` login or a Console API key.
+
+### Setup without the Claude Code skills
+
+The `/slack-channel:*` skills only run in Claude Code, so do their two jobs by hand.
+
+1. **Tokens.** Create the Slack app as in [Quick Start](#quick-start), then write the two tokens into `~/.claude/channels/slack/.env` (or into `$SLACK_STATE_DIR/.env`):
+
+   ```bash
+   mkdir -p ~/.claude/channels/slack && chmod 700 ~/.claude/channels/slack
+   printf 'SLACK_BOT_TOKEN=xoxb-...\nSLACK_APP_TOKEN=xapp-...\n' > ~/.claude/channels/slack/.env
+   chmod 600 ~/.claude/channels/slack/.env
+   ```
+
+2. **Access.** Write `~/.claude/channels/slack/access.json`. Every opted-in channel needs both `requireMention` and `allowFrom` (an empty list means anyone in the channel):
+
+   ```json
+   {
+     "dmPolicy": "allowlist",
+     "allowFrom": ["U_YOUR_SLACK_ID"],
+     "channels": {
+       "C_YOUR_CHANNEL": { "requireMention": true, "allowFrom": [] }
+     },
+     "pending": {}
+   }
+   ```
+
+   Add the bot to that channel in Slack. The full schema is in [`ACCESS.md`](ACCESS.md).
+
+3. **Register the bridge with your agent.** Use the path to your clone. Node.js 20 or newer is the only requirement.
+
+   **Codex CLI**
+
+   ```bash
+   codex mcp add slack -- node /path/to/claude-code-slack-channel/scripts/slack-channel-runtime.mjs
+   ```
+
+   Codex asks before each tool call in an interactive session. For headless `codex exec`, add `default_tools_approval_mode = "approve"` under `[mcp_servers.slack]` in `~/.codex/config.toml`; otherwise every call is cancelled for want of an approver.
+
+   **Grok CLI**
+
+   ```bash
+   grok mcp add slack -- node /path/to/claude-code-slack-channel/scripts/slack-channel-runtime.mjs
+   grok mcp list-tools slack    # should list the eight tools
+   ```
+
+   A server added with `--scope project` only starts in a trusted folder (`grok --trust`).
+
+   **Gemini CLI**
+
+   ```bash
+   gemini mcp add slack node /path/to/claude-code-slack-channel/scripts/slack-channel-runtime.mjs
+   gemini mcp list              # should show "slack ... Connected"
+   ```
+
+   Gemini only starts MCP servers in a trusted folder.
+
+   **MiniMax** (MiniMax models driving Claude Code, per [MiniMax's Claude Code guide](https://platform.minimax.io/docs/token-plan/claude-code))
+
+   ```bash
+   export ANTHROPIC_BASE_URL=https://api.minimax.io/anthropic   # api.minimax.cn in mainland China
+   export ANTHROPIC_AUTH_TOKEN=<your MiniMax API key>
+   export ANTHROPIC_MODEL=MiniMax-M3
+   claude mcp add slack -- node /path/to/claude-code-slack-channel/scripts/slack-channel-runtime.mjs
+   ```
+
+4. **Use it.** Ask the agent to read the channel with `fetch_messages` and answer with `reply`. The outbound gate only lets it post to channels you opted in, and to DMs that have already delivered a message.
+
+### What was tested
+
+On 2026-12-13 each agent loaded the bridge from this repository with stub tokens and Slack unreachable. Codex CLI 0.174.0, Grok CLI 1.0.106 and Claude Code on MiniMax-M3 each listed the eight tools, ran `list_sessions`, and had a `reply` to a channel that was not opted in refused by the outbound gate. Gemini CLI 0.41.2 connected and listed the server, but its model access was unavailable on the test account, so no Gemini tool call was made. A live Slack round trip under the other agents has not been tested yet. The full record is in [`000-docs/006-AA-REPT-other-agent-runtimes-probe-2026-12-13.md`](000-docs/006-AA-REPT-other-agent-runtimes-probe-2026-12-13.md).
+
 ## Policy Engine (v0.6.0+)
 
 Author rules in `access.json.policy` to automate permission decisions for Claude Code tool calls. Three rule effects, evaluated strictest-tier-first then first-applicable within a tier (detailed below):
