@@ -182,7 +182,8 @@ The bridge is a standard MCP server over stdio, so any agent that loads MCP serv
 | | Claude Code | Codex CLI, Grok CLI, Gemini CLI |
 |---|---|---|
 | Tools (`reply`, `fetch_messages`, `react`, `edit_message`, `download_attachment`, `list_sessions`, `read_peer_manifests`, `publish_manifest`) | Yes | Yes |
-| Outbound gate, file-exfiltration guard, secret-value guard, audit journal | Yes | Yes. They run inside the bridge, whatever agent calls it |
+| Outbound gate, file-exfiltration guard, secret-value guard | Yes | Yes. They run inside the bridge, whatever agent calls it |
+| Audit journal | Only when `SLACK_AUDIT_LOG` is set (step 4 below) | Only when `SLACK_AUDIT_LOG` is set |
 | Slack messages pushed into the session as they arrive | Yes | No. That push is Claude Code's Channels extension. The agent reads with `fetch_messages` instead |
 | Tool calls approved from Slack and checked by the policy engine | Yes | No. The agent's own approval settings apply to its tool calls |
 
@@ -191,6 +192,8 @@ MiniMax models run through Claude Code itself, using MiniMax's Anthropic-compati
 ### Setup without the Claude Code skills
 
 The `/slack-channel:*` skills only run in Claude Code, so do their two jobs by hand.
+
+**One bridge per Slack app and state directory.** If a Claude Code bridge already runs on this machine, either stop it first or give the new agent its own Slack app and its own `SLACK_STATE_DIR`. Two bridges on one app token each get a random share of the channel's messages, and two bridges on one state directory overwrite each other's files. Running agents side by side is covered in [`000-docs/multi-agent-channels.md`](000-docs/multi-agent-channels.md).
 
 1. **Tokens.** Create the Slack app as in [Quick Start](#quick-start), then write the two tokens into `~/.claude/channels/slack/.env` (or into `$SLACK_STATE_DIR/.env`):
 
@@ -252,7 +255,16 @@ The `/slack-channel:*` skills only run in Claude Code, so do their two jobs by h
    claude mcp add slack -- node /path/to/claude-code-slack-channel/scripts/slack-channel-runtime.mjs
    ```
 
-4. **Use it.** Ask the agent to read the channel with `fetch_messages` and answer with `reply`. The outbound gate only lets it post to channels you opted in, and to DMs that have already delivered a message.
+4. **Audit journal.** It is off unless you turn it on. Set `SLACK_AUDIT_LOG` in the server's environment (each agent's add command takes env vars: `codex mcp add --env`, `grok mcp add -e`, `gemini mcp add -e`, `claude mcp add -e`):
+
+   ```bash
+   codex mcp add slack --env SLACK_AUDIT_LOG=$HOME/.claude/channels/slack/audit.log \
+     -- node /path/to/claude-code-slack-channel/scripts/slack-channel-runtime.mjs
+   ```
+
+   With the journal on, the bridge refuses to start without a signing key. Create one with `bun scripts/audit-key.ts init` (needs Bun, `sops` and `age`; see [Audit Signing](#audit-signing)), or add `--no-audit-signing` after the script path for a hash-chained journal without signatures. Check it with `node scripts/slack-channel-runtime.mjs --verify-audit-log <path>`.
+
+5. **Use it.** Ask the agent to read the channel with `fetch_messages` and answer with `reply`. The outbound gate only lets it post to channels you opted in, and to DMs that have already delivered a message.
 
 ### What was tested
 

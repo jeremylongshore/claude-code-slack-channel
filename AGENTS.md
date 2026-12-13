@@ -42,7 +42,7 @@ before helping a user. In short:
   with your own agent's command (`codex mcp add`, `grok mcp add`,
   `gemini mcp add`, or `claude mcp add` on MiniMax's endpoint).
 - You get the eight tools and the bridge's guards (outbound gate, file guard,
-  secret guard, audit journal). You do not get Slack messages pushed into your
+  secret guard, and the audit journal once `SLACK_AUDIT_LOG` is set). You do not get Slack messages pushed into your
   session, or Slack approvals for your tool calls; those use Claude Code's
   Channels extension. Read the channel with `fetch_messages`.
 - Tested on 2026-12-13 with Codex CLI, Grok CLI and Claude Code on MiniMax-M3

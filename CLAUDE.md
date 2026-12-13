@@ -147,7 +147,7 @@ Rules that shape where code goes:
 
 The MCP tools `server.ts` registers are `reply`, `react`, `edit_message`, `fetch_messages`, `download_attachment`, `list_sessions`, `read_peer_manifests` and `publish_manifest`. `.mcp.json` launches `node ${CLAUDE_PLUGIN_ROOT}/scripts/slack-channel-runtime.mjs`: a committed single-file Node bundle of `server.ts`, the sixteen modules it imports and their dependencies, built by `scripts/build-runtime.mjs` (`ccsc-udf`). A copied plugin needs Node.js 20 or newer on `PATH` and nothing else: no `node_modules`, no install step. The bundle is generated output. The source of truth stays the TypeScript modules, and Bun runs them directly for development and tests.
 
-Other agents can load the same bundle as an ordinary MCP stdio server: Codex CLI, Grok CLI and Claude Code on MiniMax were tested on 2026-12-13, and Gemini CLI connected without a tool call (`000-docs/006`). They get the tools and the bridge-side guards but not Channels push or Slack approvals, which are Claude Code only. Setup is in the README section "Other agents".
+Other agents can load the same bundle as an ordinary MCP stdio server: Codex CLI, Grok CLI and Claude Code on MiniMax were tested on 2026-12-13, and Gemini CLI connected without a tool call (`000-docs/006`). They get the tools and the bridge-side guards (the journal only when `SLACK_AUDIT_LOG` is set) but not Channels push or Slack approvals, which are Claude Code only. Setup is in the README section "Other agents".
 
 ## Tests
 

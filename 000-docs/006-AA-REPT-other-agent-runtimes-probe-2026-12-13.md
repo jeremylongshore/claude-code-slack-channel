@@ -60,6 +60,7 @@ A plain MCP client gave the same result before any agent was tried. `initialize`
 - `README.md`: a new section, "Other agents: Codex, Grok, Gemini CLI and MiniMax", covering what works and what does not, setup without the skills, per-agent registration commands, and this test record.
 - `AGENTS.md`: a pointer to that section for agents that are not Claude Code. The stale "Active rollout state" list is replaced with current open work.
 - `CHANGELOG.md`: an Unreleased entry.
+- After review (Greptile on #355): the README says the audit journal is off until `SLACK_AUDIT_LOG` is set, and that turning it on needs a signing key or `--no-audit-signing`. It also warns against running a second bridge on the same Slack app or state directory. Checking the first point showed the same gap for Claude Code users: no user-facing doc says to set `SLACK_AUDIT_LOG`, yet the README says every decision is journaled. That gap is filed as `ccsc-29j0`.
 - This report and its index entry.
 
 ## Not done, and why
@@ -70,3 +71,4 @@ A plain MCP client gave the same result before any agent was tried. `initialize`
 | The same under Grok CLI and Claude Code on MiniMax | `ccsc-im0v.3` |
 | A Gemini CLI tool call, on an account with Gemini model access | `ccsc-im0v.4` |
 | Whether Claude Code's Channels push works on MiniMax's endpoint | `ccsc-im0v.5` |
+| The journal is off by default, but user docs say every decision is journaled (affects Claude Code users too) | `ccsc-29j0` |
