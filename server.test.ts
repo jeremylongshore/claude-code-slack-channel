@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -48,6 +49,7 @@ import {
   EVENT_DEDUP_TTL_MS,
   ExfilBlockedError,
   enforceAuditReceiptCap,
+  ensurePrivateDir,
   escMrkdwn,
   extractCodeSnippets,
   extractSlackErrorCode,
@@ -71,6 +73,8 @@ import {
   NON_RETRYABLE_SLACK_ERRORS,
   PAIRING_EXPIRY_MS,
   PERMISSION_REPLY_RE,
+  PRIVATE_DIR_MODE,
+  PRIVATE_FILE_MODE,
   parseSendableRoots,
   pruneExpired,
   redactSecretValues,
@@ -91,6 +95,7 @@ import {
   splitReplyCodeSnippets,
   toolSessionKey,
   validateSendableRoots,
+  writePrivateFile,
 } from './lib.ts'
 import {
   beginDurableStream,
@@ -1972,6 +1977,68 @@ describe('chunkText', () => {
     const text = 'short\nshort\nshort'
     const result = chunkText(text, 100, 'newline')
     expect(result).toEqual(['short\nshort\nshort'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ensurePrivateDir() / writePrivateFile() — ccsc-sece.1
+// ---------------------------------------------------------------------------
+
+describe.skipIf(process.platform === 'win32')('private state modes (ccsc-sece.1)', () => {
+  let root: string
+  const modeOf = (p: string) => statSync(p).mode & 0o777
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'ccsc-private-'))
+  })
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test('the exported modes are owner-only', () => {
+    expect(PRIVATE_DIR_MODE).toBe(0o700)
+    expect(PRIVATE_FILE_MODE).toBe(0o600)
+  })
+
+  test('creates a missing directory and its missing parents as 0o700', () => {
+    const dir = join(root, 'state', 'inbox')
+    ensurePrivateDir(dir)
+    expect(modeOf(dir)).toBe(0o700)
+    expect(modeOf(join(root, 'state'))).toBe(0o700)
+  })
+
+  test('tightens a pre-existing 0o755 directory to 0o700', () => {
+    const dir = join(root, 'state')
+    mkdirSync(dir, { mode: 0o755 })
+    chmodSync(dir, 0o755)
+    expect(modeOf(dir)).toBe(0o755)
+    ensurePrivateDir(dir)
+    expect(modeOf(dir)).toBe(0o700)
+  })
+
+  test('leaves a pre-existing parent directory alone', () => {
+    const parent = join(root, 'operator')
+    mkdirSync(parent, { mode: 0o755 })
+    chmodSync(parent, 0o755)
+    ensurePrivateDir(join(parent, 'state'))
+    expect(modeOf(parent)).toBe(0o755)
+    expect(modeOf(join(parent, 'state'))).toBe(0o700)
+  })
+
+  test('writes a new file as 0o600 with the given bytes', () => {
+    const file = join(root, 'download.bin')
+    writePrivateFile(file, Buffer.from([1, 2, 3]))
+    expect(modeOf(file)).toBe(0o600)
+    expect([...readFileSync(file)]).toEqual([1, 2, 3])
+  })
+
+  test('tightens an existing 0o644 file to 0o600 when overwriting it', () => {
+    const file = join(root, 'download.bin')
+    writeFileSync(file, 'old', { mode: 0o644 })
+    chmodSync(file, 0o644)
+    writePrivateFile(file, 'new')
+    expect(modeOf(file)).toBe(0o600)
+    expect(readFileSync(file, 'utf8')).toBe('new')
   })
 })
 

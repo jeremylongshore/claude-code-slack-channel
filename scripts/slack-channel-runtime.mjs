@@ -39235,15 +39235,7 @@ var require_src3 = __commonJS({
 
 // server.ts
 import { randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  existsSync as existsSync3,
-  mkdirSync as mkdirSync2,
-  readFileSync as readFileSync2,
-  renameSync,
-  statSync as statSync2,
-  writeFileSync
-} from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync3, readFileSync as readFileSync2, renameSync, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename2, join as join3, resolve as resolve3 } from "node:path";
 
@@ -63588,7 +63580,16 @@ async function verifyJournal(path, opts = {}) {
 
 // lib.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync as existsSync2,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
 import { chmod, readFile as readFile2, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, join as join2, resolve, sep } from "node:path";
 
@@ -64332,6 +64333,16 @@ function chunkText(text, limit, mode) {
 }
 function sanitizeFilename(name) {
   return name.replace(/[[\]\n\r;]/g, "_").replace(/\.\./g, "_");
+}
+var PRIVATE_DIR_MODE = 448;
+var PRIVATE_FILE_MODE = 384;
+function ensurePrivateDir(dir) {
+  mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
+  chmodSync(dir, PRIVATE_DIR_MODE);
+}
+function writePrivateFile(path, data) {
+  writeFileSync(path, data, { mode: PRIVATE_FILE_MODE });
+  chmodSync(path, PRIVATE_FILE_MODE);
 }
 function sanitizeDisplayName(raw) {
   if (typeof raw !== "string") return "unknown";
@@ -67048,8 +67059,8 @@ try {
   console.error(`[slack] ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
-mkdirSync2(STATE_DIR, { recursive: true });
-mkdirSync2(INBOX_DIR, { recursive: true });
+ensurePrivateDir(STATE_DIR);
+ensurePrivateDir(INBOX_DIR);
 function loadEnv() {
   if (!existsSync3(ENV_FILE)) {
     console.error(
@@ -67058,7 +67069,7 @@ Run /slack-channel:configure <bot-token> <app-token> first.`
     );
     process.exit(1);
   }
-  chmodSync(ENV_FILE, 384);
+  chmodSync2(ENV_FILE, 384);
   const raw = readFileSync2(ENV_FILE, "utf-8");
   const vars = {};
   for (const line of raw.split("\n")) {
@@ -67114,7 +67125,7 @@ function loadAccess() {
 }
 function saveAccess(access) {
   const tmp = `${ACCESS_FILE}.tmp.${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(access, null, 2), { mode: 384, flag: "w" });
+  writeFileSync2(tmp, JSON.stringify(access, null, 2), { mode: 384, flag: "w" });
   renameSync(tmp, ACCESS_FILE);
 }
 var STATIC_MODE = (process.env.SLACK_ACCESS_MODE || "").toLowerCase() === "static";
@@ -68106,7 +68117,7 @@ async function executeDownloadAttachment(args, ctx) {
     });
     if (!resp.ok) continue;
     const buffer = Buffer.from(await resp.arrayBuffer());
-    writeFileSync(outPath, buffer);
+    writePrivateFile(outPath, buffer);
     paths.push(outPath);
   }
   return {
