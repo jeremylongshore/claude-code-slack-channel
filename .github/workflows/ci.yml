@@ -23,7 +23,7 @@ jobs:
         with:
           bun-version: '1.3.14'
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
 
@@ -109,7 +109,7 @@ jobs:
 
       # Exercise the documented minimum with the actual copied native entry.
       # All existing gates above continue to run with the current Node 22 line.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '20.0.0'
 
