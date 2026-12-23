@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -161,7 +162,7 @@ function request(options, callback) {
       return request;
     }
     // Enforces Slack's documented limits: 3,000 characters of section text,
-    // and 4,000 of chat.update text. An accepted post releases the clicks.
+    // and 4,000 of chat.update text. The first post releases the clicks.
     if (script && ['/api/chat.postMessage', '/api/chat.update'].includes(options.path)) {
       const form = new URLSearchParams(String(request.read()));
       const update = options.path === '/api/chat.update';
@@ -169,7 +170,7 @@ function request(options, callback) {
       const section = JSON.parse(form.get('blocks'))[0].text.text;
       const ok = section.length <= 3000 && !(update && text.length > 4000);
       fs.appendFileSync('/fixture/posts.jsonl', JSON.stringify({ update, ok, section, text }) + '\n');
-      if (ok && !update) fs.writeFileSync('/fixture/release-clicks', '');
+      if (!update) fs.writeFileSync('/fixture/release-clicks', '');
       respond(ok ? { ok, ts: '1700000001.000100' } : { ok, error: 'invalid_blocks' });
       return request;
     }
@@ -797,7 +798,12 @@ describe('copied native command with no provider network or dependency tree', ()
       ]),
     )
     let settle: ReturnType<typeof setTimeout> | undefined
+    let stopWaiting = () => {}
     let log = ''
+    const recorded = () =>
+      existsSync(join(dir, 'posts.jsonl'))
+        ? readFileSync(join(dir, 'posts.jsonl'), 'utf8').split('\n').filter(Boolean)
+        : []
     try {
       await runSession(dir, [target(dir)], {
         onLine: (line, session) => {
@@ -816,7 +822,14 @@ describe('copied native command with no provider network or dependency tree', ()
               })
             ask('abcde', 'mcp__docs__execute', 'a & b '.repeat(600))
             ask('abcdf', 'x'.repeat(3000), 'short')
-            settle = setTimeout(() => session.end(), 1000)
+            // Close stdin only after both posts and both updates, then allow a
+            // moment for the rejected post to be logged.
+            const wait = setInterval(() => {
+              if (recorded().length < 4) return
+              clearInterval(wait)
+              settle = setTimeout(() => session.end(), 500)
+            }, 20)
+            stopWaiting = () => clearInterval(wait)
           }
         },
         onClose: (code, signal, rest, stderr) => {
@@ -826,12 +839,10 @@ describe('copied native command with no provider network or dependency tree', ()
         },
       })
     } finally {
+      stopWaiting()
       clearTimeout(settle)
     }
-    const posts = readFileSync(join(dir, 'posts.jsonl'), 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
+    const posts = recorded().map((line) => JSON.parse(line))
     const prompts = posts.filter((post) => !post.update)
     expect(prompts.map((post) => post.ok)).toEqual([true, false])
     // The text fallback keeps its reply codes.
