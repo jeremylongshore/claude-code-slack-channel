@@ -106,11 +106,15 @@ function upgrade(options, request) {
       type: 'hello', num_connections: 1, connection_info: { app_id: 'A_FIXTURE' }, debug_info: {},
     }))));
     // The test creates release-events after the MCP handshake, so no event
-    // can arrive before the client is reading notifications.
+    // can arrive before the client is reading notifications. An envelope with
+    // its own release name waits for that file instead.
     const wait = setInterval(() => {
-      if (!fs.existsSync('/fixture/release-events')) return;
-      clearInterval(wait);
-      for (const envelope of script) socket.push(frame(1, Buffer.from(JSON.stringify(envelope))));
+      for (const envelope of [...script]) {
+        if (!fs.existsSync('/fixture/' + (envelope.release ?? 'release-events'))) continue;
+        script.splice(script.indexOf(envelope), 1);
+        socket.push(frame(1, Buffer.from(JSON.stringify(envelope))));
+      }
+      if (!script.length) clearInterval(wait);
     }, 20);
   });
 }
@@ -156,12 +160,16 @@ function request(options, callback) {
       respond({ ok: true, user: { id: 'UALLOWED01', name: 'fixture-user' } });
       return request;
     }
-    // Enforces Slack's documented 3,000-character limit on section text.
-    if (script && options.path === '/api/chat.postMessage') {
+    // Enforces Slack's documented limits: 3,000 characters of section text,
+    // and 4,000 of chat.update text. An accepted post releases the clicks.
+    if (script && ['/api/chat.postMessage', '/api/chat.update'].includes(options.path)) {
       const form = new URLSearchParams(String(request.read()));
+      const update = options.path === '/api/chat.update';
+      const text = form.get('text');
       const section = JSON.parse(form.get('blocks'))[0].text.text;
-      const ok = section.length <= 3000;
-      fs.appendFileSync('/fixture/posts.jsonl', JSON.stringify({ ok, section, text: form.get('text') }) + '\n');
+      const ok = section.length <= 3000 && !(update && text.length > 4000);
+      fs.appendFileSync('/fixture/posts.jsonl', JSON.stringify({ update, ok, section, text }) + '\n');
+      if (ok && !update) fs.writeFileSync('/fixture/release-clicks', '');
       respond(ok ? { ok, ts: '1700000001.000100' } : { ok, error: 'invalid_blocks' });
       return request;
     }
@@ -509,6 +517,23 @@ async function runProtocol(dir: string, args: string[], wallDeadline = deadlineM
   )
 }
 
+// A Socket Mode envelope carrying one click on a permission prompt button.
+function permissionClick(actionId: string) {
+  return {
+    release: 'release-clicks',
+    envelope_id: `env-${actionId}`,
+    type: 'interactive',
+    accepts_response_payload: false,
+    payload: {
+      type: 'block_actions',
+      user: { id: 'UALLOWED01' },
+      channel: { id: 'D0FIXTURE1' },
+      message: { ts: '1700000001.000100' },
+      actions: [{ action_id: actionId }],
+    },
+  }
+}
+
 // A Socket Mode envelope carrying one direct message.
 function directMessage(user: string, text: string, ts: string) {
   return {
@@ -740,9 +765,10 @@ describe('copied native command with no provider network or dependency tree', ()
 
   // #356: Slack rejects a section over 3,000 characters, so a long tool
   // description used to lose the approval prompt without a log line. The
+  // Details view and the multi-approver progress update had the same limit. The
   // second request has an oversized tool name, which nothing shortens, to
   // prove that a rejected post is logged.
-  test('a long description still posts a permission prompt, and a rejected post is logged', async () => {
+  test('a long description still posts and updates a permission prompt, and a rejected post is logged', async () => {
     const dir = fixture('SLACK_BOT_TOKEN=xoxb-fixture\nSLACK_APP_TOKEN=xapp-fixture\n')
     writeFileSync(
       join(dir, 'state/access.json'),
@@ -751,12 +777,24 @@ describe('copied native command with no provider network or dependency tree', ()
         allowFrom: ['UALLOWED01'],
         channels: {},
         pending: {},
+        policy: [
+          {
+            id: 'two-approvers',
+            effect: 'require_approval',
+            match: { tool: 'mcp__docs__execute' },
+            approvers: 2,
+          },
+        ],
       }),
       { mode: 0o600 },
     )
     writeFileSync(
       join(dir, 'socket-events.json'),
-      JSON.stringify([directMessage('UALLOWED01', 'run it', '1700000000.000100')]),
+      JSON.stringify([
+        directMessage('UALLOWED01', 'run it', '1700000000.000100'),
+        permissionClick('perm:more:abcde'),
+        permissionClick('perm:allow:abcde'),
+      ]),
     )
     let settle: ReturnType<typeof setTimeout> | undefined
     let log = ''
@@ -778,7 +816,7 @@ describe('copied native command with no provider network or dependency tree', ()
               })
             ask('abcde', 'mcp__docs__execute', 'a & b '.repeat(600))
             ask('abcdf', 'x'.repeat(3000), 'short')
-            settle = setTimeout(() => session.end(), 500)
+            settle = setTimeout(() => session.end(), 1000)
           }
         },
         onClose: (code, signal, rest, stderr) => {
@@ -794,11 +832,16 @@ describe('copied native command with no provider network or dependency tree', ()
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
-    expect(posts.map((post) => post.ok)).toEqual([true, false])
-    expect(posts[0].section).toContain('Description shortened')
+    const prompts = posts.filter((post) => !post.update)
+    expect(prompts.map((post) => post.ok)).toEqual([true, false])
     // The text fallback keeps its reply codes.
-    expect(posts[0].text).toContain('Description shortened')
-    expect(posts[0].text).toEndWith('reply `y abcde` or `n abcde`')
+    expect(prompts[0].text).toContain('Description shortened')
+    expect(prompts[0].text).toEndWith('reply `y abcde` or `n abcde`')
+    const updates = posts.filter((post) => post.update)
+    expect(updates.map((post) => post.ok)).toEqual([true, true])
+    expect(updates.filter((post) => post.section.includes('1/2 approvals'))).toHaveLength(1)
+    for (const post of [prompts[0], ...updates])
+      expect(post.section).toContain('Description shortened')
     // Only the message is logged, not the whole error object.
     expect(log).toContain(
       '[slack] permission prompt post failed: An API error occurred: invalid_blocks\n',
