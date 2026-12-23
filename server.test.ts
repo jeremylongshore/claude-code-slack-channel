@@ -51,6 +51,7 @@ import {
   enforceAuditReceiptCap,
   ensurePrivateDir,
   escMrkdwn,
+  escPermissionDescription,
   extractCodeSnippets,
   extractSlackErrorCode,
   FetchMessagesInput,
@@ -14932,6 +14933,30 @@ describe('escMrkdwn (lib move)', () => {
   test('passes through unaffected characters', () => {
     expect(escMrkdwn('simple text')).toBe('simple text')
     expect(escMrkdwn('backtick `code`')).toBe('backtick `code`')
+  })
+})
+
+describe('escPermissionDescription (#356)', () => {
+  const notice = "_Description shortened to fit Slack's limit._\n"
+
+  test('escapes a description that fits and adds nothing', () => {
+    expect(escPermissionDescription('Run <b> & exit')).toBe('Run &lt;b&gt; &amp; exit')
+    expect(escPermissionDescription('x'.repeat(2600))).toBe('x'.repeat(2600))
+  })
+  test('shortens a longer one, with the notice first and an ellipsis last', () => {
+    expect(escPermissionDescription('x'.repeat(2601))).toBe(`${notice}${'x'.repeat(2600)}…`)
+  })
+  test('counts escaped characters and never splits an entity', () => {
+    // 1,000 raw characters fit; their 5,000 escaped characters do not.
+    expect(escPermissionDescription('&'.repeat(1000))).toBe(`${notice}${'&amp;'.repeat(520)}…`)
+    expect(escPermissionDescription(`xx${'&'.repeat(1000)}`)).toBe(
+      `${notice}xx${'&amp;'.repeat(519)}…`,
+    )
+  })
+  test('never splits a surrogate pair', () => {
+    expect(escPermissionDescription(`x${'😀'.repeat(1500)}`)).toBe(
+      `${notice}x${'😀'.repeat(1299)}…`,
+    )
   })
 })
 

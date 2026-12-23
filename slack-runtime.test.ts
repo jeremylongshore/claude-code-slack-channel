@@ -156,6 +156,15 @@ function request(options, callback) {
       respond({ ok: true, user: { id: 'UALLOWED01', name: 'fixture-user' } });
       return request;
     }
+    // Enforces Slack's documented 3,000-character limit on section text.
+    if (script && options.path === '/api/chat.postMessage') {
+      const form = new URLSearchParams(String(request.read()));
+      const section = JSON.parse(form.get('blocks'))[0].text.text;
+      const ok = section.length <= 3000;
+      fs.appendFileSync('/fixture/posts.jsonl', JSON.stringify({ ok, section, text: form.get('text') }) + '\n');
+      respond(ok ? { ok, ts: '1700000001.000100' } : { ok, error: 'invalid_blocks' });
+      return request;
+    }
     if (options.path !== '/api/auth.test') deny();
     respond({ ok: true, user_id: 'U_FIXTURE', bot_id: 'B_FIXTURE' });
     return request;
@@ -727,5 +736,72 @@ describe('copied native command with no provider network or dependency tree', ()
       .filter((event) => event.kind === 'gate.inbound.deliver')
       .map((event) => `${event.input?.user} ${'thread_ts' in (event.input ?? {})}`)
     expect(delivers).toEqual(['UALLOWED01 false'])
+  }, 25000)
+
+  // #356: Slack rejects a section over 3,000 characters, so a long tool
+  // description used to lose the approval prompt without a log line. The
+  // second request has an oversized tool name, which nothing shortens, to
+  // prove that a rejected post is logged.
+  test('a long description still posts a permission prompt, and a rejected post is logged', async () => {
+    const dir = fixture('SLACK_BOT_TOKEN=xoxb-fixture\nSLACK_APP_TOKEN=xapp-fixture\n')
+    writeFileSync(
+      join(dir, 'state/access.json'),
+      JSON.stringify({
+        dmPolicy: 'allowlist',
+        allowFrom: ['UALLOWED01'],
+        channels: {},
+        pending: {},
+      }),
+      { mode: 0o600 },
+    )
+    writeFileSync(
+      join(dir, 'socket-events.json'),
+      JSON.stringify([directMessage('UALLOWED01', 'run it', '1700000000.000100')]),
+    )
+    let settle: ReturnType<typeof setTimeout> | undefined
+    let log = ''
+    try {
+      await runSession(dir, [target(dir)], {
+        onLine: (line, session) => {
+          if (line.id === 1) {
+            session.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+            writeFileSync(join(dir, 'release-events'), '')
+          }
+          // The prompt goes to the last active conversation, so ask only
+          // after the direct message has arrived.
+          if (line.method === 'notifications/claude/channel') {
+            const ask = (request_id: string, tool_name: string, description: string) =>
+              session.send({
+                jsonrpc: '2.0',
+                method: 'notifications/claude/channel/permission_request',
+                params: { request_id, tool_name, description, input_preview: '{}' },
+              })
+            ask('abcde', 'mcp__docs__execute', 'a & b '.repeat(600))
+            ask('abcdf', 'x'.repeat(3000), 'short')
+            settle = setTimeout(() => session.end(), 500)
+          }
+        },
+        onClose: (code, signal, rest, stderr) => {
+          expect(code, `${signal}: ${stderr}`).toBe(0)
+          expect(rest).toBe('')
+          log = stderr
+        },
+      })
+    } finally {
+      clearTimeout(settle)
+    }
+    const posts = readFileSync(join(dir, 'posts.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    expect(posts.map((post) => post.ok)).toEqual([true, false])
+    expect(posts[0].section).toContain('Description shortened')
+    // The text fallback keeps its reply codes.
+    expect(posts[0].text).toContain('Description shortened')
+    expect(posts[0].text).toEndWith('reply `y abcde` or `n abcde`')
+    // Only the message is logged, not the whole error object.
+    expect(log).toContain(
+      '[slack] permission prompt post failed: An API error occurred: invalid_blocks\n',
+    )
   }, 25000)
 })
