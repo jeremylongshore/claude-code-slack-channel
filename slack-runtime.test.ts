@@ -48,6 +48,31 @@ const crypto = require('node:crypto');
 const script = fs.existsSync('/fixture/socket-events.json')
   ? JSON.parse(fs.readFileSync('/fixture/socket-events.json', 'utf8'))
   : null;
+// When the fixture holds network-drop, the first chat.postMessage takes the
+// network down: the Socket Mode link ends, every later request fails at
+// connection level, and timers run at once so the SDK's retries finish. The
+// failing requests are real ClientRequests, because Node keeps the
+// Authorization header on those.
+const realRequest = require('node:https').request;
+const dropsNetwork = fs.existsSync('/fixture/network-drop');
+let link;
+let offline = false;
+function dropped(options) {
+  if (!offline) {
+    offline = true;
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (callback, _delay, ...args) => realSetTimeout(callback, 1, ...args);
+    link.push(null);
+  }
+  return realRequest({
+    ...options,
+    createConnection: () => {
+      const socket = new net.Socket();
+      queueMicrotask(() => socket.destroy(new Error('NETWORK_DROPPED ' + options.path)));
+      return socket;
+    },
+  });
+}
 // Server-to-client frames are unmasked; every scripted payload is under 64 KiB.
 function frame(opcode, payload) {
   const length = payload.length;
@@ -96,6 +121,7 @@ function upgrade(options, request) {
       callback();
     },
   });
+  link = socket;
   for (const name of ['setTimeout', 'setNoDelay', 'setKeepAlive', 'ref', 'unref']) socket[name] = () => socket;
   queueMicrotask(() => {
     request.emit('upgrade', {
@@ -128,6 +154,7 @@ globalThis.WebSocket = class { constructor() { deny(); } };
 const child = require('node:child_process');
 for (const name of ['exec','execSync','execFile','execFileSync','spawn','spawnSync','fork']) child[name] = deny;
 function request(options, callback) {
+  if (offline || (dropsNetwork && options.path === '/api/chat.postMessage')) return dropped(options);
   const request = new PassThrough();
   request.setTimeout = () => request;
   request.setHeader = () => request;
@@ -648,6 +675,51 @@ describe('copied native command with no provider network or dependency tree', ()
   test('initializes, declares Channels, lists tools and exits on closed stdio', async () => {
     const dir = fixture('SLACK_BOT_TOKEN=xoxb-fixture\nSLACK_APP_TOKEN=xapp-fixture\n')
     await runProtocol(dir, [target(dir)])
+  }, 25000)
+
+  // The SDK attaches the axios error to a failed request by default. That error
+  // holds the Authorization header and the request body, so logging it printed
+  // both. The network drops on the pairing reply: the bridge logs that error,
+  // and Node prints the one from the failed Socket Mode reconnect.
+  test('a dropped network logs no token and no message text', async () => {
+    const dir = fixture('SLACK_BOT_TOKEN=xoxb-bot-canary\nSLACK_APP_TOKEN=xapp-app-canary\n')
+    writeFileSync(
+      join(dir, 'state/access.json'),
+      JSON.stringify({ dmPolicy: 'pairing', allowFrom: [], channels: {}, pending: {} }),
+      { mode: 0o600 },
+    )
+    writeFileSync(
+      join(dir, 'socket-events.json'),
+      JSON.stringify([directMessage('USTRANGER1', 'hello', '1700000000.000100')]),
+    )
+    writeFileSync(join(dir, 'network-drop'), '')
+    let log = ''
+    await runSession(dir, [target(dir)], {
+      onLine: (line, session) => {
+        if (line.id !== 1) return
+        session.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+        writeFileSync(join(dir, 'release-events'), '')
+      },
+      onClose: (_code, _signal, _rest, stderr) => {
+        log = stderr
+      },
+    })
+    // Both errors were printed whole, so the checks below are not vacuous.
+    expect(log).toContain(
+      'Error handling message: Error: A request error occurred: NETWORK_DROPPED /api/chat.postMessage',
+    )
+    expect(log).toContain(
+      '\nError: A request error occurred: NETWORK_DROPPED /api/apps.connections.open',
+    )
+    expect(log.match(/code: 'slack_webapi_request_error'/g)).toHaveLength(2)
+    const { pending } = JSON.parse(readFileSync(join(dir, 'state/access.json'), 'utf8'))
+    const [pairingCode] = Object.keys(pending)
+    expect(pairingCode).toBeTruthy()
+    expect({
+      botToken: log.includes('xoxb-bot-canary'),
+      messageText: log.includes(pairingCode!),
+      appToken: log.includes('xapp-app-canary'),
+    }).toEqual({ botToken: false, messageText: false, appToken: false })
   }, 25000)
 
   // ccsc-wm8: the inbound gate inside the bundle, not only in source. Two DMs
