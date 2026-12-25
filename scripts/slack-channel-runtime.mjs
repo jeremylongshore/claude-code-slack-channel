@@ -67657,8 +67657,11 @@ Run /slack-channel:configure <bot-token> <app-token> first.`
   return { botToken: botToken2, appToken: appToken2, secretValues: secretValues2, secretPlaceholders: secretPlaceholders2 };
 }
 var { botToken, appToken, secretValues, secretPlaceholders } = loadEnv();
-var web = new import_web_api.WebClient(botToken);
-var socket = new import_socket_mode.SocketModeClient({ appToken });
+var web = new import_web_api.WebClient(botToken, { attachOriginalToWebAPIRequestError: false });
+var socket = new import_socket_mode.SocketModeClient({
+  appToken,
+  clientOptions: { attachOriginalToWebAPIRequestError: false }
+});
 var botUserId = "";
 var settleIdentity = () => {
 };
