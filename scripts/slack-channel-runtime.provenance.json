@@ -107,9 +107,9 @@
     },
     {
       "name": "axios",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "lockKey": "axios",
-      "lockIntegrity": "sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==",
+      "lockIntegrity": "sha512-YCzXMB53Q9PZBsh7yN7wtapit4WepwcHS2fP8QhGsBxSz5YtgYobV7GGlWlAJi+RxfU77GQTQi2DSLUma42EYA==",
       "license": "MIT",
       "notices": [
         "node_modules/axios/LICENSE"
@@ -585,7 +585,7 @@
       "sha256": "51e3a2245cabd0836d32b9b0e181bc19c8f2956ef4bfc9ec647ae71149c9f1ff"
     },
     "bun.lock": {
-      "sha256": "a5a034b897d882096f866d9447fb39160ca01963f7c2cea53b381e278477bb73"
+      "sha256": "b158e44da4ce1fb29124bf592e5292930a5c452cfc3a5df6ca2170466cf39716"
     },
     "crypto.ts": {
       "sha256": "cdb04588505d0ecfe724a8992b8a107d4f1487a85b865b46fadabce1e343bd4a"
@@ -1269,7 +1269,7 @@
       "sha256": "82761059eaedacb3356803aea8a170d8298609f91b14fc32ee1bfb40d690183c"
     },
     "node_modules/axios/dist/node/axios.cjs": {
-      "sha256": "0ec7d3621177fb3e86558b6372fa0e0be54bf7340c22a06d9e41d0d428a0b70f"
+      "sha256": "f21860a63687611d370ae3ffb70332887139a676c4f7cbec0eec32aa8ac2573d"
     },
     "node_modules/call-bind-apply-helpers/LICENSE": {
       "sha256": "5e325595b4ea8cfec3802f545b1def5d7b73e4a5b8e9ba63e32a320f67732292"
@@ -2133,7 +2133,7 @@
       "sha256": "292d8e50c0a25d719703b986d864b0e6da0cdd859f420cc8b6107fa6bafc7747"
     },
     "package.json": {
-      "sha256": "893d93299781cfd6d5f57291a37860338bf7c1190e4cc2518a604af4fec2ab76"
+      "sha256": "11c791a07a9f3810dec28117f09fcba6ec6f4b31957a523a8b078f3d109ee36f"
     },
     "peer-bot-rate-limit.ts": {
       "sha256": "e8fac0ac973cec567d4fcd5f6fe8c72406d459cd4b57ad0de20187eb64a5b0ca"
@@ -2164,7 +2164,7 @@
     }
   },
   "artifacts": {
-    "scripts/slack-channel-runtime.mjs": "a77049c9c50462591bf2cd54b93346eceed4bbb010c5f0b9e78c265bc3370c8a",
+    "scripts/slack-channel-runtime.mjs": "c695a3e423be7887af1a6c5e752f610db5d54b72c760eb407657374fb471b2e0",
     "scripts/slack-channel-runtime.LICENSES.txt": "e385c62d31d0f9c22db57dc8f0e6e9037ee93477828c02c364a6680248f4411b"
   }
 }
