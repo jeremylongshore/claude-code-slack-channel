@@ -65096,6 +65096,19 @@ function recordApprovalVote(state, voterId, _now) {
 function escMrkdwn(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
+var PERMISSION_DESC_MAX = 2600;
+function escPermissionDescription(description) {
+  const escaped = escMrkdwn(description);
+  if (escaped.length <= PERMISSION_DESC_MAX) return escaped;
+  let shown = "";
+  for (const char of description) {
+    const next = shown + escMrkdwn(char);
+    if (next.length > PERMISSION_DESC_MAX) break;
+    shown = next;
+  }
+  return `_Description shortened to fit Slack's limit._
+${shown}\u2026`;
+}
 function generateCorrelationId() {
   return randomBytes3(6).toString("base64url");
 }
@@ -69117,47 +69130,54 @@ mcp.setNotificationHandler(
       policy: pendingPolicy
     });
     const safeTool = escMrkdwn(params.tool_name);
-    const safeDesc = escMrkdwn(params.description);
-    await web.chat.postMessage({
-      channel: targetChannel,
-      // Fallback text for notifications and clients that don't support blocks
-      text: `Claude wants to run ${safeTool}: ${safeDesc} \u2014 reply \`y ${params.request_id}\` or \`n ${params.request_id}\``,
-      thread_ts: lastActiveThread,
-      unfurl_links: false,
-      unfurl_media: false,
-      blocks: [
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn",
-            text: `\u{1F7E1} *Claude wants to run \`${safeTool}\`*
+    const safeDesc = escPermissionDescription(params.description);
+    try {
+      await web.chat.postMessage({
+        channel: targetChannel,
+        // Fallback text for notifications and clients that don't support blocks
+        text: `Claude wants to run ${safeTool}: ${safeDesc} \u2014 reply \`y ${params.request_id}\` or \`n ${params.request_id}\``,
+        thread_ts: lastActiveThread,
+        unfurl_links: false,
+        unfurl_media: false,
+        blocks: [
+          {
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: `\u{1F7E1} *Claude wants to run \`${safeTool}\`*
 ${safeDesc}`
-          }
-        },
-        {
-          type: "actions",
-          elements: [
-            {
-              type: "button",
-              text: { type: "plain_text", text: "\u2705 Allow" },
-              style: "primary",
-              action_id: `perm:allow:${params.request_id}`
-            },
-            {
-              type: "button",
-              text: { type: "plain_text", text: "\u274C Deny" },
-              style: "danger",
-              action_id: `perm:deny:${params.request_id}`
-            },
-            {
-              type: "button",
-              text: { type: "plain_text", text: "\u{1F50D} Details" },
-              action_id: `perm:more:${params.request_id}`
             }
-          ]
-        }
-      ]
-    });
+          },
+          {
+            type: "actions",
+            elements: [
+              {
+                type: "button",
+                text: { type: "plain_text", text: "\u2705 Allow" },
+                style: "primary",
+                action_id: `perm:allow:${params.request_id}`
+              },
+              {
+                type: "button",
+                text: { type: "plain_text", text: "\u274C Deny" },
+                style: "danger",
+                action_id: `perm:deny:${params.request_id}`
+              },
+              {
+                type: "button",
+                text: { type: "plain_text", text: "\u{1F50D} Details" },
+                action_id: `perm:more:${params.request_id}`
+              }
+            ]
+          }
+        ]
+      });
+    } catch (postErr) {
+      console.error(
+        "[slack] permission prompt post failed:",
+        postErr instanceof Error ? postErr.message : postErr
+      );
+    }
   }
 );
 async function handleMoreAction(requestId, channelId, messageTs, interactionThreadTs) {
@@ -69166,7 +69186,7 @@ async function handleMoreAction(requestId, channelId, messageTs, interactionThre
   const MAX_PREVIEW = 2900;
   const previewText = details.input_preview ? details.input_preview.length > MAX_PREVIEW ? `${details.input_preview.slice(0, MAX_PREVIEW)}\u2026` : details.input_preview : "No preview available";
   const safeTool = escMrkdwn(details.tool_name);
-  const safeDesc = escMrkdwn(details.description);
+  const safeDesc = escPermissionDescription(details.description);
   try {
     await web.chat.update({
       channel: channelId,
@@ -69239,7 +69259,7 @@ async function handleAllowDenyAction(verb, requestId, userId, channelId, message
     }
     if (voteResult.kind === "pending") {
       const safeTool2 = escMrkdwn(details.tool_name);
-      const safeDesc = escMrkdwn(details.description);
+      const safeDesc = escPermissionDescription(details.description);
       const progress = `${voteResult.state.approvedBy.size}/${voteResult.state.approversNeeded} approvals`;
       if (channelId && messageTs) {
         try {

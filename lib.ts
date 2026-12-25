@@ -2683,6 +2683,26 @@ export function escMrkdwn(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/** Most description characters a permission prompt shows, counted after
+ *  escaping. Slack rejects a section over 3,000 characters; the rest is room
+ *  for the tool name, the shortened notice and the approval progress line. */
+const PERMISSION_DESC_MAX = 2600
+
+/** Escape a tool description for a permission prompt and shorten it to fit
+ *  Slack's section limit. The notice comes first, so the approver sees it even
+ *  if Slack folds the end of a long section behind "See more". Pure. */
+export function escPermissionDescription(description: string): string {
+  const escaped = escMrkdwn(description)
+  if (escaped.length <= PERMISSION_DESC_MAX) return escaped
+  let shown = ''
+  for (const char of description) {
+    const next = shown + escMrkdwn(char)
+    if (next.length > PERMISSION_DESC_MAX) break
+    shown = next
+  }
+  return `_Description shortened to fit Slack's limit._\n${shown}…`
+}
+
 // ---------------------------------------------------------------------------
 // Epic 30-B — audit receipt projection (pre-execution receipt blocks)
 // ---------------------------------------------------------------------------

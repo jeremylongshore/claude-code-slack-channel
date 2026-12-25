@@ -41,6 +41,7 @@ import {
   enforceAuditReceiptCap,
   ensurePrivateDir,
   escMrkdwn,
+  escPermissionDescription,
   extractSlackErrorCode,
   FetchMessagesInput,
   findReservedActionId,
@@ -2829,48 +2830,57 @@ mcp.setNotificationHandler(
     })
 
     const safeTool = escMrkdwn(params.tool_name)
-    const safeDesc = escMrkdwn(params.description)
+    const safeDesc = escPermissionDescription(params.description)
 
     // Post Block Kit message with interactive buttons
-    await web.chat.postMessage({
-      channel: targetChannel,
-      // Fallback text for notifications and clients that don't support blocks
-      text: `Claude wants to run ${safeTool}: ${safeDesc} — reply \`y ${params.request_id}\` or \`n ${params.request_id}\``,
-      thread_ts: lastActiveThread,
-      unfurl_links: false,
-      unfurl_media: false,
-      blocks: [
-        {
-          type: 'section',
-          text: {
-            type: 'mrkdwn',
-            text: `🟡 *Claude wants to run \`${safeTool}\`*\n${safeDesc}`,
+    try {
+      await web.chat.postMessage({
+        channel: targetChannel,
+        // Fallback text for notifications and clients that don't support blocks
+        text: `Claude wants to run ${safeTool}: ${safeDesc} — reply \`y ${params.request_id}\` or \`n ${params.request_id}\``,
+        thread_ts: lastActiveThread,
+        unfurl_links: false,
+        unfurl_media: false,
+        blocks: [
+          {
+            type: 'section',
+            text: {
+              type: 'mrkdwn',
+              text: `🟡 *Claude wants to run \`${safeTool}\`*\n${safeDesc}`,
+            },
           },
-        },
-        {
-          type: 'actions',
-          elements: [
-            {
-              type: 'button',
-              text: { type: 'plain_text', text: '✅ Allow' },
-              style: 'primary',
-              action_id: `perm:allow:${params.request_id}`,
-            },
-            {
-              type: 'button',
-              text: { type: 'plain_text', text: '❌ Deny' },
-              style: 'danger',
-              action_id: `perm:deny:${params.request_id}`,
-            },
-            {
-              type: 'button',
-              text: { type: 'plain_text', text: '🔍 Details' },
-              action_id: `perm:more:${params.request_id}`,
-            },
-          ],
-        },
-      ],
-    })
+          {
+            type: 'actions',
+            elements: [
+              {
+                type: 'button',
+                text: { type: 'plain_text', text: '✅ Allow' },
+                style: 'primary',
+                action_id: `perm:allow:${params.request_id}`,
+              },
+              {
+                type: 'button',
+                text: { type: 'plain_text', text: '❌ Deny' },
+                style: 'danger',
+                action_id: `perm:deny:${params.request_id}`,
+              },
+              {
+                type: 'button',
+                text: { type: 'plain_text', text: '🔍 Details' },
+                action_id: `perm:more:${params.request_id}`,
+              },
+            ],
+          },
+        ],
+      })
+    } catch (postErr) {
+      // The request stays pending and can still be answered in the terminal.
+      // Log only the message, not the whole error object.
+      console.error(
+        '[slack] permission prompt post failed:',
+        postErr instanceof Error ? postErr.message : postErr,
+      )
+    }
   },
 )
 
@@ -2903,7 +2913,7 @@ async function handleMoreAction(
     : 'No preview available'
 
   const safeTool = escMrkdwn(details.tool_name)
-  const safeDesc = escMrkdwn(details.description)
+  const safeDesc = escPermissionDescription(details.description)
 
   try {
     await web.chat.update({
@@ -3006,7 +3016,7 @@ async function handleAllowDenyAction(
     }
     if (voteResult.kind === 'pending') {
       const safeTool = escMrkdwn(details.tool_name)
-      const safeDesc = escMrkdwn(details.description)
+      const safeDesc = escPermissionDescription(details.description)
       const progress = `${voteResult.state.approvedBy.size}/${voteResult.state.approversNeeded} approvals`
       if (channelId && messageTs) {
         try {
