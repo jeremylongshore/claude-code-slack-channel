@@ -159,8 +159,8 @@ Trust boundaries, per-primitive attack surface, and threats T1–T11 are documen
 
 - **Repo:** [github.com/jeremylongshore/claude-code-slack-channel](https://github.com/jeremylongshore/claude-code-slack-channel)
 - **License:** Apache 2.0
-- **Latest Release:** [v0.10.0](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.10.0)
-- **Tests:** 986 / 6,017 assertions, ≥95% coverage floor
+- **Latest Release:** [v0.14.0](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.14.0)
+- **Tests:** more than 1,500, with a 95% coverage floor
 - **Changelog:** [CHANGELOG.md](https://github.com/jeremylongshore/claude-code-slack-channel/blob/main/CHANGELOG.md)
 
 ### Contributors
@@ -170,3 +170,4 @@ Trust boundaries, per-primitive attack surface, and threats T1–T11 are documen
 - [@jinsung-kang](https://github.com/jinsung-kang) — clean shutdown fix (v0.3.1)
 - [@CaseyMargell](https://github.com/CaseyMargell) — event dedup + `allowBotIds` (v0.3.1, v0.4.0)
 - [@gog5-ops](https://github.com/gog5-ops) — Node.js/tsx runtime fix (v0.5.0)
+- [@gtapps](https://github.com/gtapps) — token-safe error logs, long-description approval prompts, `axios` security update (v0.14.0)

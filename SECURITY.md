@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.1.x   | Yes       |
+| 0.14.x  | Yes       |
+| < 0.14  | No, please upgrade |
 
 ## Reporting a Vulnerability
 
@@ -19,6 +20,13 @@ Include:
 - Suggested fix (if any)
 
 You should receive a response within 48 hours. We will work with you to understand the issue and coordinate a fix before any public disclosure.
+
+## Acknowledgements
+
+Thank you to the people who reported security problems and helped fix them:
+
+- [@gtapps](https://github.com/gtapps) — Slack tokens and message text in logged connection errors (reported privately, fixed in v0.14.0)
+- [@maui-99](https://github.com/maui-99) — pre-deployment security review (v0.3.0)
 
 ## Security Model
 
