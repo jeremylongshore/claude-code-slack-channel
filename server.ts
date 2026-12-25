@@ -291,8 +291,11 @@ const { botToken, appToken, secretValues, secretPlaceholders } = loadEnv()
 // Slack clients
 // ---------------------------------------------------------------------------
 
-const web = new WebClient(botToken)
-const socket = new SocketModeClient({ appToken })
+const web = new WebClient(botToken, { attachOriginalToWebAPIRequestError: false })
+const socket = new SocketModeClient({
+  appToken,
+  clientOptions: { attachOriginalToWebAPIRequestError: false },
+})
 
 let botUserId = ''
 // Settles once the boot-time web.auth.test() attempt completes (success OR
