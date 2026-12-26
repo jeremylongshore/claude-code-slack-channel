@@ -159,7 +159,7 @@ Trust boundaries, per-primitive attack surface, and threats T1–T11 are documen
 
 - **Repo:** [github.com/jeremylongshore/claude-code-slack-channel](https://github.com/jeremylongshore/claude-code-slack-channel)
 - **License:** Apache 2.0
-- **Latest Release:** [v0.14.0](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.14.0)
+- **Latest Release:** [v0.14.1](https://github.com/jeremylongshore/claude-code-slack-channel/releases/tag/v0.14.1)
 - **Tests:** more than 1,500, with a 95% coverage floor
 - **Changelog:** [CHANGELOG.md](https://github.com/jeremylongshore/claude-code-slack-channel/blob/main/CHANGELOG.md)
 

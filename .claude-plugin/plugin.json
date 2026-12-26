@@ -1,6 +1,6 @@
 {
   "name": "slack-channel",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Two-way Slack channel for Claude Code — chat from Slack DMs and channels via Socket Mode",
   "author": {
     "name": "Jeremy Longshore",

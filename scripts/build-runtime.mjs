@@ -38,6 +38,8 @@ const result = await build({
   write: false,
   metafile: true,
   logLevel: 'silent',
+  // The real package lists every environment variable at load. See the stub.
+  alias: { debug: './scripts/debug-noop.cjs' },
   // ws documents these opt-outs. Keep its portable JS / Node buffer.isUtf8
   // implementations; never search ancestor node_modules for native addons.
   define: {
