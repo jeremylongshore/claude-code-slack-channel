@@ -134,6 +134,23 @@ describe('deterministic runtime distribution', () => {
     }
   }, 20000)
 
+  test('never lists the whole environment, and leaves the debug package out', () => {
+    // Reading one named variable is fine. Enumerating all of them in a process
+    // that holds Slack tokens is not, and the plugin marketplace refuses it.
+    const enumeration =
+      /(?:Object\.(?:keys|entries|values)|JSON\.stringify|Reflect\.ownKeys)\s*\(\s*process\.env\s*[,)]|\b(?:in|of)\s+process\.env\b(?!\s*[.[])/
+    expect('Object.keys(process.env).filter(f)').toMatch(enumeration)
+    expect('for (const k in process.env) {}').toMatch(enumeration)
+    expect('process.env.SLACK_STATE_DIR').not.toMatch(enumeration)
+    const bundle = readFileSync(join(root, `${stem}.mjs`), 'utf8')
+    expect(bundle.match(enumeration)?.[0]).toBeUndefined()
+    const provenance = JSON.parse(readFileSync(join(root, `${stem}.provenance.json`), 'utf8'))
+    const names = provenance.dependencies.map((item: { name: string }) => item.name)
+    expect(names).toContain('follow-redirects')
+    expect(names).not.toContain('debug')
+    expect(Object.keys(provenance.inputs)).toContain('scripts/debug-noop.cjs')
+  })
+
   test('records consumed JSON assets and the complete license receipts', () => {
     const p = JSON.parse(readFileSync(join(root, `${stem}.provenance.json`), 'utf8'))
     expect(p.externals).toContain('node:module') // The generated banner is outside esbuild's metafile.

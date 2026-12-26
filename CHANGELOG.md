@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-26
+
+### Security
+
+- **The installed plugin no longer lists every environment variable at startup** (`ccsc-79f9`). The committed Node bundle carried the `debug` package, which comes in through the Slack SDK's HTTP libraries and scans the whole environment for `DEBUG_*` options when it loads. The bridge never used it. The bundle now contains a stand-in that does nothing (`scripts/debug-noop.cjs`), so `debug` and the three packages only it needed (`ms`, `supports-color`, `has-flag`) are gone. This was not a token leak: with a fake token and `DEBUG=*`, a Slack Web API call printed nothing. A new test fails if the bundle ever enumerates the environment again. Setting `DEBUG` no longer has any effect on the installed plugin's HTTP libraries.
+
 ## [0.14.0] - 2026-12-25
 
 ### Added

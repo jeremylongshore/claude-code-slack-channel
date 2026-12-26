@@ -136,16 +136,6 @@
       ]
     },
     {
-      "name": "debug",
-      "version": "4.4.3",
-      "lockKey": "debug",
-      "lockIntegrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
-      "license": "MIT",
-      "notices": [
-        "node_modules/debug/LICENSE"
-      ]
-    },
-    {
       "name": "delayed-stream",
       "version": "1.0.0",
       "lockKey": "delayed-stream",
@@ -336,16 +326,6 @@
       ]
     },
     {
-      "name": "has-flag",
-      "version": "4.0.0",
-      "lockKey": "has-flag",
-      "lockIntegrity": "sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==",
-      "license": "MIT",
-      "notices": [
-        "node_modules/has-flag/license"
-      ]
-    },
-    {
       "name": "has-symbols",
       "version": "1.1.0",
       "lockKey": "has-symbols",
@@ -426,16 +406,6 @@
       ]
     },
     {
-      "name": "ms",
-      "version": "2.1.3",
-      "lockKey": "ms",
-      "lockIntegrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
-      "license": "MIT",
-      "notices": [
-        "node_modules/ms/license.md"
-      ]
-    },
-    {
       "name": "p-finally",
       "version": "1.0.0",
       "lockKey": "p-finally",
@@ -496,16 +466,6 @@
       ]
     },
     {
-      "name": "supports-color",
-      "version": "7.2.0",
-      "lockKey": "supports-color",
-      "lockIntegrity": "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==",
-      "license": "MIT",
-      "notices": [
-        "node_modules/supports-color/license"
-      ]
-    },
-    {
       "name": "ws",
       "version": "8.23.1",
       "lockKey": "ws",
@@ -558,12 +518,10 @@
     "node:stream",
     "node:util",
     "node:zlib",
-    "os",
     "path",
     "querystring",
     "stream",
     "tls",
-    "tty",
     "url",
     "util",
     "zlib"
@@ -1295,21 +1253,6 @@
     "node_modules/combined-stream/lib/combined_stream.js": {
       "sha256": "f3ef1f988ac4292df828cead080b96a2a97bdce1ab8f44f76345820c58ce7b59"
     },
-    "node_modules/debug/LICENSE": {
-      "sha256": "3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95"
-    },
-    "node_modules/debug/src/browser.js": {
-      "sha256": "19920671f5902f64ad8ea11767fa50ea9d7a71ae0b7dff7ba5693c0075afc763"
-    },
-    "node_modules/debug/src/common.js": {
-      "sha256": "dbe83d2bb5837f3c4d7fe537b8004c585987270eceed5b06b8e078deb0ae214a"
-    },
-    "node_modules/debug/src/index.js": {
-      "sha256": "aa127ff1752b7d9c7415c5c7bb6994d9aa722b81bcbcab4bd48316b013d23bf3"
-    },
-    "node_modules/debug/src/node.js": {
-      "sha256": "d7b26d7c92f8ea7794b77ce11f3c11cd18c9084df7c357e3c7025344fa28aac6"
-    },
     "node_modules/delayed-stream/License": {
       "sha256": "47eb8ca82c798246774946d1be0f9aa08f025fa8325ced0947aeeb4c05fe5547"
     },
@@ -1469,12 +1412,6 @@
     "node_modules/gopd/index.js": {
       "sha256": "8f8092ee3aaa2932a71e9f264a9b273dc33f7c52f4cdb0815956fccf80230d8c"
     },
-    "node_modules/has-flag/index.js": {
-      "sha256": "e9e921d4734fee9405bef5886c010c80a8f10fe958e5d71bd5d8eed5e616e78d"
-    },
-    "node_modules/has-flag/license": {
-      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
-    },
     "node_modules/has-symbols/LICENSE": {
       "sha256": "206c1adcf206dc0031b11232f5b054ec5f1662407ab1ca415247921cab2068ab"
     },
@@ -1553,12 +1490,6 @@
     "node_modules/math-intrinsics/sign.js": {
       "sha256": "aef51335e4671ddd0f55a81e2e4395b1d96afee20102b50e33e2b485f7cd2598"
     },
-    "node_modules/ms/index.js": {
-      "sha256": "e5f0b6a946a9b2b356a28557728410717df54ea2f599edb619f9839df6b7b0e9"
-    },
-    "node_modules/ms/license.md": {
-      "sha256": "1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801"
-    },
     "node_modules/p-finally/index.js": {
       "sha256": "a0a259ddf5f5b786f51dfc6b8302aea8e8820e03ec7ab7be87f96cccd17efb4c"
     },
@@ -1606,12 +1537,6 @@
     },
     "node_modules/retry/lib/retry_operation.js": {
       "sha256": "3cae72ed382f42ba21b75f2f8096803beef7fe208f9885794fb86cf4be5c93d4"
-    },
-    "node_modules/supports-color/index.js": {
-      "sha256": "479fd04f71a0fed642baa7e57c7e0701ae6f4a450bde8179f96815e6a26752b0"
-    },
-    "node_modules/supports-color/license": {
-      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
     },
     "node_modules/ws/LICENSE": {
       "sha256": "2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef"
@@ -2133,7 +2058,7 @@
       "sha256": "292d8e50c0a25d719703b986d864b0e6da0cdd859f420cc8b6107fa6bafc7747"
     },
     "package.json": {
-      "sha256": "cb0bb16a99694a882457d14623686a3992cd7fc98d6775091bc420a1e20f183d"
+      "sha256": "81e266ecca9bb384ae225a5f2d66ef2e804f50076c20d0fc3b069d9f72e5422e"
     },
     "peer-bot-rate-limit.ts": {
       "sha256": "e8fac0ac973cec567d4fcd5f6fe8c72406d459cd4b57ad0de20187eb64a5b0ca"
@@ -2145,7 +2070,10 @@
       "sha256": "dcc52774ee19acc69a0b399bd1561604502663f626511ead58d40a21421c3ceb"
     },
     "scripts/build-runtime.mjs": {
-      "sha256": "e8cb470d10c338776f4b668c0bb95f7daddda74337c0710389d772ee6750e899"
+      "sha256": "d72455814adcc4dff37948eeefc52339cb946a9ebab5aa82626e2cfc89d82aaa"
+    },
+    "scripts/debug-noop.cjs": {
+      "sha256": "dfcc598c279f46de7bf03a2d065bf25bd06dad39281aea1898221a40216d8f7b"
     },
     "server.ts": {
       "sha256": "99689ad24da19a5881caa6e52edb7d240c9d85a01f78d47fad563545194a0946"
@@ -2164,7 +2092,7 @@
     }
   },
   "artifacts": {
-    "scripts/slack-channel-runtime.mjs": "c3ddd2b205defae9d577ec29121d5321d5ade3c58ce1cb6f1285a0abe6423f61",
-    "scripts/slack-channel-runtime.LICENSES.txt": "e385c62d31d0f9c22db57dc8f0e6e9037ee93477828c02c364a6680248f4411b"
+    "scripts/slack-channel-runtime.mjs": "35bbb74b57c058b209fb223a183fefdef0ffa8d0ae11db01b4dc2cedf7853e87",
+    "scripts/slack-channel-runtime.LICENSES.txt": "4a712d9ee7d21af43736af265b8c6ddde6a481667d59932cd06fff35189d8059"
   }
 }
